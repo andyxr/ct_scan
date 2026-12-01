@@ -166,6 +166,9 @@ export default function FileUpload({ onUpload }: FileUploadProps) {
               correlation analysis, and an item type lets you filter every chart
               by one or more types.
             </p>
+            <p className="text-sm text-gray-600 mt-2">
+              To see time spent per state, add a column of whole days for each state, headed <code>&lt;state&gt;_days</code>, such as <code>in_progress_days</code> and <code>in_review_days</code>. Time Spent in State charts them for finished items.
+            </p>
           </div>
         </div>
 

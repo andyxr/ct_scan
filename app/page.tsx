@@ -70,6 +70,11 @@ const AgingWipAnalysis = dynamic(
   { ssr: false }
 )
 
+const TimeInStateAnalysis = dynamic(
+  () => import('@/components/TimeInStateAnalysis'),
+  { ssr: false }
+)
+
 const MonteCarloAnalysis = dynamic(
   () => import('@/components/MonteCarloAnalysis'),
   { ssr: false }
@@ -324,6 +329,10 @@ export default function Home() {
               onTypeColourChange={(type, colour) => setColourOverrides(prev => ({ ...prev, [type]: colour }))}
               onResetTypeColours={() => setColourOverrides({})}
             />
+          )}
+
+          {selectedAction === 'time-in-state' && (
+            <TimeInStateAnalysis data={filteredData} />
           )}
 
           {selectedAction === 'process-behaviour' && (

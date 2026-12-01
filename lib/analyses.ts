@@ -1,7 +1,8 @@
-import { ChartScatter, ChartNoAxesColumnIncreasing, Hourglass, Activity, ChartLine, ChartColumnBig, ChartColumnStacked, ChartColumn, Dices, type LucideIcon } from 'lucide-react'
+import { ChartScatter, ChartNoAxesColumnIncreasing, Hourglass, Activity, ChartLine, ChartColumnBig, ChartColumnStacked, ChartColumn, Dices, Timer, type LucideIcon } from 'lucide-react'
 import { hasUsableEstimate, toInProgressItems, type ColumnMap, type CsvRow } from './csv'
+import { stateColumns } from './timeInState'
 
-export type AnalysisId = 'cycle-time' | 'cycle-time-histogram' | 'aging-wip' | 'process-behaviour' | 'throughput-run' | 'throughput-histogram' | 'throughput-by-type' | 'correlation' | 'monte-carlo'
+export type AnalysisId = 'cycle-time' | 'cycle-time-histogram' | 'aging-wip' | 'time-in-state' | 'process-behaviour' | 'throughput-run' | 'throughput-histogram' | 'throughput-by-type' | 'correlation' | 'monte-carlo'
 
 export interface Analysis {
   id: AnalysisId
@@ -22,6 +23,8 @@ export interface Analysis {
 const ESTIMATE_REQUIRED_REASON = 'Needs an estimate column'
 const ESTIMATE_NOT_NUMERIC_REASON = 'The estimate column has values that are not numbers'
 const IN_PROGRESS_REQUIRED_REASON = 'Needs at least one in-progress item: a row with a blank end_date'
+
+const STATE_DAYS_REQUIRED_REASON = 'Needs a column of days per state, such as in_progress_days'
 
 const always = () => null
 
@@ -58,6 +61,14 @@ export const ANALYSES: readonly Analysis[] = [
     Icon: Hourglass,
     hoverClass: 'transition-transform duration-500 group-hover:rotate-180',
     unavailableReason: inProgressReason,
+  },
+  {
+    id: 'time-in-state',
+    title: 'Time Spent in State',
+    description: 'How many days finished items spent in each workflow state',
+    Icon: Timer,
+    hoverClass: 'transition-transform duration-500 group-hover:rotate-90',
+    unavailableReason: data => (stateColumns(data).length > 0 ? null : STATE_DAYS_REQUIRED_REASON),
   },
   {
     id: 'process-behaviour',
