@@ -82,6 +82,11 @@ const MonteCarloAnalysis = dynamic(
   { ssr: false }
 )
 
+const AnimateJourney = dynamic(
+  () => import('@/components/AnimateJourney'),
+  { ssr: false }
+)
+
 export type AnalysisAction = AnalysisId | null
 
 /** Whether Monte Carlo forecasts cap the file's batch-close days. Asked once per file. */
@@ -316,7 +321,7 @@ export default function Home() {
             </button>
           </div>
           {/* Unfiltered on purpose: availability is a property of the file, not the current filter. */}
-          <ActionSelector onActionSelect={handleActionSelect} data={csvData} />
+          <ActionSelector onActionSelect={handleActionSelect} data={csvData} hasTransitionLog={transitionLog !== null} />
         </div>
       ) : (
         <div>
@@ -326,6 +331,7 @@ export default function Home() {
             onReset={handleReset}
             // Unfiltered on purpose: a type selection must never disable the tab the user is on.
             data={csvData}
+            hasTransitionLog={transitionLog !== null}
           />
 
           <ItemTypeControl
@@ -335,7 +341,7 @@ export default function Home() {
             typeColours={typeColours}
             completedCount={filteredCounts.completed}
             inProgressCount={filteredCounts.inProgress}
-            inProgressCharted={selectedAction === 'aging-wip'}
+            inProgressCharted={selectedAction === 'aging-wip' || selectedAction === 'animate'}
           />
 
           <DateRangeControl
@@ -428,6 +434,16 @@ export default function Home() {
               batchCloses={batchCloses}
               discountBatchCloses={batchCloseChoice === 'discount'}
               onDiscountBatchClosesChange={discount => setBatchCloseChoice(discount ? 'discount' : 'keep')}
+            />
+          )}
+
+          {selectedAction === 'animate' && transitionLog && (
+            <AnimateJourney
+              data={filteredData}
+              log={transitionLog}
+              merges={stateMerges}
+              hiddenStates={hiddenStates}
+              typeColours={typeColours}
             />
           )}
           </div>

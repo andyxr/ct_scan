@@ -9,6 +9,8 @@ import { detectColumns, type CsvRow } from '@/lib/csv'
 interface ActionSelectorProps {
   onActionSelect: (action: AnalysisAction) => void
   data: CsvRow[]
+  /** The upload is a transition log, which Animate needs. */
+  hasTransitionLog: boolean
 }
 
 /**
@@ -19,7 +21,7 @@ interface ActionSelectorProps {
  * the analysis, what it shows, and — when the file cannot support it — the
  * reason, stated on the row rather than hidden in a tooltip.
  */
-export default function ActionSelector({ onActionSelect, data }: ActionSelectorProps) {
+export default function ActionSelector({ onActionSelect, data, hasTransitionLog }: ActionSelectorProps) {
   const columns = useMemo(() => detectColumns(data), [data])
 
   return (
@@ -30,7 +32,7 @@ export default function ActionSelector({ onActionSelect, data }: ActionSelectorP
 
       <ul className="sheet-list border-t border-gray-900">
         {ANALYSES.map((action, index) => {
-          const reason = action.unavailableReason(data, columns)
+          const reason = action.unavailableReason(data, columns, hasTransitionLog)
           const available = reason === null
           return (
             <li key={action.id} className="border-b border-gray-300">

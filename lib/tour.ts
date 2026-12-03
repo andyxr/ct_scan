@@ -128,6 +128,14 @@ export const TOUR_STEPS: readonly TourStep[] = [
     target: 'trace-item',
   },
   {
+    id: 'animate',
+    title: 'Animate',
+    body: 'Replay one item’s status changes on a board with a column per workflow state. Its chip moves to each state it landed in and the date is stamped where it lands; a move back to an earlier state runs leftward in red. Pick an item, or let Surprise me choose; the tour has picked one that was sent back. Needs a file of status changes.',
+    scene: { screen: 'analysis', id: 'animate' },
+    target: 'analysis-panel',
+    ensure: { target: 'animate-surprise', state: 'chosen' },
+  },
+  {
     id: 'process-behaviour',
     title: 'Process Behaviour Chart',
     body: 'Cycle times in the order items finished, with a central line and natural process limits. A point outside the limits is a signal worth investigating; points inside are routine variation.',

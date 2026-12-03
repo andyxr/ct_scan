@@ -1,8 +1,8 @@
-import { ChartScatter, ChartNoAxesColumnIncreasing, Hourglass, Activity, ChartLine, ChartColumnBig, ChartColumnStacked, ChartColumn, Dices, Timer, type LucideIcon } from 'lucide-react'
+import { ChartScatter, ChartNoAxesColumnIncreasing, Hourglass, Activity, ChartLine, ChartColumnBig, ChartColumnStacked, ChartColumn, Dices, Timer, Route, type LucideIcon } from 'lucide-react'
 import { hasUsableEstimate, toInProgressItems, type ColumnMap, type CsvRow } from './csv'
 import { stateColumns } from './timeInState'
 
-export type AnalysisId = 'cycle-time' | 'cycle-time-histogram' | 'aging-wip' | 'time-in-state' | 'process-behaviour' | 'throughput-run' | 'throughput-histogram' | 'throughput-by-type' | 'correlation' | 'monte-carlo'
+export type AnalysisId = 'cycle-time' | 'cycle-time-histogram' | 'aging-wip' | 'time-in-state' | 'process-behaviour' | 'throughput-run' | 'throughput-histogram' | 'throughput-by-type' | 'correlation' | 'monte-carlo' | 'animate'
 
 export interface Analysis {
   id: AnalysisId
@@ -10,14 +10,14 @@ export interface Analysis {
   description: string
   Icon: LucideIcon
   // Hover motion that echoes the chart: points scatter, sand runs, a trace
-  // pulses, a run climbs, a histogram rises, bars grow, dice shake.
+  // pulses, a run climbs, a histogram rises, bars grow, dice shake, a route advances.
   hoverClass: string
   /**
    * Why the whole file cannot support this analysis, or null when it can.
    * Judged on the unfiltered file: availability is a property of the upload,
    * not of the current type or date filter.
    */
-  unavailableReason: (data: CsvRow[], columns: ColumnMap) => string | null
+  unavailableReason: (data: CsvRow[], columns: ColumnMap, hasTransitionLog: boolean) => string | null
 }
 
 const ESTIMATE_REQUIRED_REASON = 'Needs an estimate column'
@@ -25,6 +25,8 @@ const ESTIMATE_NOT_NUMERIC_REASON = 'The estimate column has values that are not
 const IN_PROGRESS_REQUIRED_REASON = 'Needs at least one in-progress item: a row with a blank end_date'
 
 const STATE_DAYS_REQUIRED_REASON = 'Needs a column of days per state, such as in_progress_days'
+
+const TRANSITION_LOG_REQUIRED_REASON = 'Needs a file of status changes: one row per transition'
 
 const always = () => null
 
@@ -117,5 +119,13 @@ export const ANALYSES: readonly Analysis[] = [
     Icon: Dices,
     hoverClass: 'group-hover:animate-wiggle',
     unavailableReason: always,
+  },
+  {
+    id: 'animate',
+    title: 'Animate',
+    description: 'Replay one item’s journey through the workflow states, backward moves included',
+    Icon: Route,
+    hoverClass: 'transition-transform duration-300 group-hover:translate-x-1',
+    unavailableReason: (_data, _columns, hasTransitionLog) => (hasTransitionLog ? null : TRANSITION_LOG_REQUIRED_REASON),
   },
 ]

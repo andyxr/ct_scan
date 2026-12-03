@@ -9,15 +9,17 @@ interface AnalysisNavProps {
   onSelect: (id: AnalysisId) => void
   onReset: () => void
   data: CsvRow[]
+  /** The upload is a transition log, which Animate needs. */
+  hasTransitionLog: boolean
 }
 
-export default function AnalysisNav({ current, onSelect, onReset, data }: AnalysisNavProps) {
+export default function AnalysisNav({ current, onSelect, onReset, data, hasTransitionLog }: AnalysisNavProps) {
   const columns = useMemo(() => detectColumns(data), [data])
 
   return (
     <nav className="mb-4 flex flex-wrap items-center gap-2" aria-label="Analyses">
       {ANALYSES.map(analysis => {
-        const reason = analysis.unavailableReason(data, columns)
+        const reason = analysis.unavailableReason(data, columns, hasTransitionLog)
         const available = reason === null
         const active = analysis.id === current
         return (

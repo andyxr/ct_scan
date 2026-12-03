@@ -1432,6 +1432,54 @@ input[type="checkbox"] {
   font-variant-numeric: normal;
 }
 
+/* ---- Animate ------------------------------------------------------------- */
+
+/* The item's chip slides to each landing; its trail draws behind it on the same
+   curve and clock, so the line's tip stays under the chip. --journey-flight is
+   set on the board from the chosen speed. */
+.journey-chip {
+  transition: transform var(--journey-flight, 800ms) cubic-bezier(0.5, 0, 0.2, 1);
+  will-change: transform;
+}
+
+@keyframes journey-draw {
+  from { stroke-dashoffset: var(--journey-length); }
+  to { stroke-dashoffset: 0; }
+}
+
+.journey-line {
+  stroke-dasharray: var(--journey-length);
+  animation: journey-draw var(--journey-flight, 800ms) cubic-bezier(0.5, 0, 0.2, 1) both;
+}
+
+/* Lifted off the sheet mid-move, set back down on landing. */
+@keyframes journey-hop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-7px) scale(1.14) rotate(-3deg); }
+  88% { transform: translateY(1px) scale(0.96); }
+}
+
+.journey-hop {
+  animation: journey-hop var(--journey-flight, 800ms) ease-in-out both;
+}
+
+/* The date goes down like a rubber stamp, once the chip has landed. The
+   keyframes leave the end state to the element, so a stamp's own tilt holds. */
+@keyframes journey-stamp {
+  from { opacity: 0; scale: 1.7; }
+  60% { opacity: 1; scale: 0.94; }
+}
+
+.journey-stamp {
+  animation: journey-stamp 320ms ease-out backwards;
+}
+
+/* The replay still steps, landing by landing, with nothing sliding. */
+@media (prefers-reduced-motion: reduce) {
+  .journey-chip { transition: none; }
+  .journey-line, .journey-hop, .journey-stamp { animation: none; }
+}
+
 /* ---- Guided tour --------------------------------------------------------- */
 
 /* The tour always runs in Default, so these use the sheet's own tokens. The dim

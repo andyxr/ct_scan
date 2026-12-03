@@ -14,6 +14,7 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
           Recently added:
         </p>
         <ul className="list-disc list-inside mt-2 text-gray-700">
+           <li>Animate: pick an item from a file of status changes and watch it travel state to state, each landing dated, with moves back to an earlier state in red</li>
            <li>Transition logs: upload one row per status change (<code>item_id</code>, <code>transition_date</code>, <code>from_state</code>, <code>to_state</code>), or a Jira status-change export as it is. Work starts at the first move to In Progress and ends at the final move to Done</li>
            <li>Workflow states panel: merge states by giving them the same name, and untick states to leave them out of the state charts</li>
            <li>Aging Work In Progress by workflow state: one column per state, in workflow order</li>

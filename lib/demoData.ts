@@ -75,6 +75,8 @@ interface DemoSpec {
   itemType: string
   /** Open items only: the state the item sits in now. */
   current?: WorkState
+  /** Extra moves as [state, day offset], for an item that was sent back; Animate has a backward move to show. */
+  rework?: [WorkState, number][]
 }
 
 type WorkState = 'In Progress' | 'Review' | 'Ready for Test' | 'Testing'
@@ -104,7 +106,8 @@ const DEMO_SPECS: DemoSpec[] = [
   { start: 18, end: 29, estimate: '8', itemType: 'Task' },
   { start: 20, end: 25, estimate: '2', itemType: 'Bug' },
   { start: 21, end: 27, estimate: '3', itemType: 'Story' },
-  { start: 22, end: 55, estimate: '5', itemType: 'Story' },
+  // Failed testing and went round again: the story behind the outlier.
+  { start: 22, end: 55, estimate: '5', itemType: 'Story', rework: [['Testing', 38], ['In Progress', 40], ['Review', 43], ['Ready for Test', 45]] },
   { start: 27, end: 32, estimate: '2', itemType: 'Story' },
   { start: 28, end: 34, estimate: '3', itemType: 'Story' },
   { start: 32, end: 35, estimate: '1', itemType: 'Bug' },
@@ -113,7 +116,8 @@ const DEMO_SPECS: DemoSpec[] = [
   { start: 39, end: 43, estimate: '2', itemType: 'Bug' },
   { start: 41, end: 50, estimate: '5', itemType: 'Task' },
   { start: 42, end: 46, estimate: '1', itemType: 'Story' },
-  { start: 46, end: 74, estimate: '8', itemType: 'Task' },
+  // Sent back to review once while it queued for test.
+  { start: 46, end: 74, estimate: '8', itemType: 'Task', rework: [['Review', 58], ['Ready for Test', 60]] },
   { start: 48, end: 54, estimate: '3', itemType: 'Story' },
   { start: 53, end: 57, estimate: '2', itemType: 'Bug' },
   { start: 54, end: 64, estimate: '5', itemType: 'Story' },
@@ -163,6 +167,10 @@ function moves(spec: DemoSpec): [string, number][] {
       spec.start + Math.round(base * STATE_STARTS[i]) + (state === 'Testing' ? wait : 0),
     ])
     steps.push(['Done', spec.end])
+  }
+  if (spec.rework) {
+    // The sort is stable, so a rework move on a day another state starts follows it.
+    steps = [...steps, ...spec.rework.map(([state, day]): [string, number] => [name(state), day])].sort((a, b) => a[1] - b[1])
   }
   return steps.filter(([, day], i) => i === steps.length - 1 || steps[i + 1][1] > day)
 }
