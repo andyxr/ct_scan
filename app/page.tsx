@@ -360,6 +360,7 @@ export default function Home() {
           {selectedAction === 'cycle-time' && (
             <CycleTimeAnalysis
               data={filteredData}
+              hiddenStates={hiddenStates}
               typeColours={typeColours}
               onTypeColourChange={(type, colour) => setColourOverrides(prev => ({ ...prev, [type]: colour }))}
               onResetTypeColours={() => setColourOverrides({})}

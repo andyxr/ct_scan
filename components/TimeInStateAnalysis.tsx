@@ -2,10 +2,10 @@
 
 import { useMemo, useRef, useState } from 'react'
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, ResponsiveContainer, ReferenceArea } from 'recharts'
-import { UNTYPED_ITEM_TYPE, cycleTimeFor, detectColumns, itemTypeOf, normaliseHeader, type CsvRow } from '@/lib/csv'
+import { UNTYPED_ITEM_TYPE, normaliseHeader, type CsvRow } from '@/lib/csv'
 import { PERCENTILE_LINES, SHEET_INK } from '@/lib/colours'
 import { timeInState, type StateEntry, type TimeColumn } from '@/lib/timeInState'
-import { itemTrace, rowStateDays } from '@/lib/itemTrace'
+import { finishedRows, itemTrace, rowStateDays } from '@/lib/itemTrace'
 import Reading from './Reading'
 import ItemTracePanel, { TraceItemSelect } from './ItemTracePanel'
 import WrappedTick from './WrappedTick'
@@ -332,19 +332,7 @@ export default function TimeInStateAnalysis({ data, hiddenStates, unflaggedState
     }))), [result, hidden])
 
   // Finished items by id, for the trace: the same rows the chart's dots come from.
-  const finished = useMemo(() => {
-    const columnMap = detectColumns(data)
-    const byId = new Map<string, { row: CsvRow; cycleTime: number; itemType: string }>()
-    if (!columnMap.id) return byId
-    for (const row of data) {
-      const cycleTime = cycleTimeFor(row, columnMap)
-      const id = String(row[columnMap.id] ?? '').trim()
-      if (cycleTime === null || !id || byId.has(id)) continue
-      const itemType = (columnMap.itemType && itemTypeOf(row, columnMap.itemType)) || UNTYPED_ITEM_TYPE
-      byId.set(id, { row, cycleTime, itemType })
-    }
-    return byId
-  }, [data])
+  const finished = useMemo(() => finishedRows(data), [data])
   // A filter can drop the traced item; the trace goes with it.
   const tracedItem = traced ? finished.get(traced.id) : undefined
   const trace = useMemo(

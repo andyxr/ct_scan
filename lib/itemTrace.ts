@@ -9,7 +9,7 @@
  * beyond where an open item has got to.
  */
 
-import { normaliseHeader, type CsvRow } from './csv'
+import { UNTYPED_ITEM_TYPE, cycleTimeFor, detectColumns, itemTypeOf, normaliseHeader, type CsvRow } from './csv'
 import { stateColumns, parseStateDays, type TimeColumn } from './timeInState'
 
 export type TraceStatus = 'visited' | 'current' | 'skipped' | 'notYet'
@@ -44,6 +44,27 @@ function bandFor(days: number, column: TimeColumn): number | null {
   if (column.entries.length === 0) return null
   const index = BAND_EDGES.findIndex(p => days <= column.percentiles[p])
   return index === -1 ? BAND_EDGES.length : index
+}
+
+export interface FinishedRow {
+  row: CsvRow
+  cycleTime: number
+  itemType: string
+}
+
+/** Finished items by id, first row wins: the rows a finished-item chart's dots come from. */
+export function finishedRows(data: CsvRow[]): Map<string, FinishedRow> {
+  const columnMap = detectColumns(data)
+  const byId = new Map<string, FinishedRow>()
+  if (!columnMap.id) return byId
+  for (const row of data) {
+    const cycleTime = cycleTimeFor(row, columnMap)
+    const id = String(row[columnMap.id] ?? '').trim()
+    if (cycleTime === null || !id || byId.has(id)) continue
+    const itemType = (columnMap.itemType && itemTypeOf(row, columnMap.itemType)) || UNTYPED_ITEM_TYPE
+    byId.set(id, { row, cycleTime, itemType })
+  }
+  return byId
 }
 
 /** Days per state on a one-row-per-item row, keyed by normalised state name. */

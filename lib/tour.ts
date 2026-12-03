@@ -123,7 +123,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'trace-item',
     title: 'Trace an item',
-    body: 'Pick an item here, or click its dot, to see its days in each shown workflow state beside the chart. Each bar is coloured by where it sits among finished items in that state. A dotted row is a state the item went round; on Aging Work In Progress, a hatched bar is the state it sits in now and faded rows are states it has not reached yet.',
+    body: 'Pick an item here, or click its dot, to see its days in each shown workflow state beside the chart. Cycle Time Analysis and Aging Work In Progress have it too. Each bar is coloured by where it sits among finished items in that state. A dotted row is a state the item went round; on Aging Work In Progress, a hatched bar is the state it sits in now and faded rows are states it has not reached yet.',
     scene: { screen: 'analysis', id: 'time-in-state' },
     target: 'trace-item',
   },

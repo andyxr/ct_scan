@@ -2,7 +2,9 @@
 
 import { useMemo, useRef, useState, type SyntheticEvent } from 'react'
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, ReferenceArea } from 'recharts'
-import { detectColumns, toWorkItems, percentile, formatDate, type WorkItem, type CsvRow } from '@/lib/csv'
+import { UNTYPED_ITEM_TYPE, detectColumns, normaliseHeader, toWorkItems, percentile, formatDate, type WorkItem, type CsvRow } from '@/lib/csv'
+import { TRACE_PERCENTILES, finishedRows, itemTrace, rowStateDays } from '@/lib/itemTrace'
+import { timeInState } from '@/lib/timeInState'
 import {
   DEFAULT_SLE_DAYS,
   DEFAULT_SLE_PERCENTILE,
@@ -25,6 +27,7 @@ import SleControl from './SleControl'
 import ExportPngButton from './ExportPngButton'
 import ChartViewToggle, { ChartView, useEscapeToRestore } from './ChartViewToggle'
 import { useIsClient } from './useIsClient'
+import ItemTracePanel, { TraceItemSelect } from './ItemTracePanel'
 
 interface CycleTimeAnalysisProps {
   data: CsvRow[]
@@ -32,6 +35,8 @@ interface CycleTimeAnalysisProps {
   typeColours?: Record<string, string>
   onTypeColourChange?: (type: string, colour: string) => void
   onResetTypeColours?: () => void
+  /** State keys (normalised names) left out of an item's trace. */
+  hiddenStates?: readonly string[]
 }
 
 interface ProcessedDataPoint {
@@ -239,16 +244,22 @@ function groupPlotPoints(items: ProcessedDataPoint[], typeColours?: Record<strin
  * Must always return an element: `null` is not an Element, hence the empty
  * `<g />` for a point Recharts has not finished positioning.
  */
-function ScatterDot({ activeKey, ...props }: { activeKey?: string | null; [key: string]: unknown }) {
+function ScatterDot({ activeKey, traced, clickable, ...props }: { activeKey?: string | null; traced?: string | null; clickable?: boolean; [key: string]: unknown }) {
   const { cx, cy, payload } = props as { cx?: number; cy?: number; payload?: PlotPoint }
   if (typeof cx !== 'number' || typeof cy !== 'number' || !payload) return <g />
+  // While an item is traced, its dot is ringed in ink and the rest stand back.
+  const holdsTraced = traced ? payload.itemIds.includes(traced) : false
   return (
     <circle
       cx={cx}
       cy={cy}
-      r={radiusForCount(payload.itemIds.length)}
+      r={radiusForCount(payload.itemIds.length) + (holdsTraced ? 2 : 0)}
       fill={payload.fill}
+      fillOpacity={traced && !holdsTraced ? 0.25 : undefined}
+      stroke={holdsTraced ? SHEET_INK.ink : undefined}
+      strokeWidth={holdsTraced ? 3 : undefined}
       className={`scatter-dot${activeKey === payload.key ? ' scatter-dot--active' : ''}`}
+      style={clickable ? { cursor: 'pointer' } : undefined}
     />
   )
 }
@@ -376,6 +387,7 @@ export default function CycleTimeAnalysis({
   typeColours,
   onTypeColourChange,
   onResetTypeColours,
+  hiddenStates,
 }: CycleTimeAnalysisProps) {
   const isMounted = useIsClient()
   const [showSprint, setShowSprint] = useState(false)
@@ -387,6 +399,7 @@ export default function CycleTimeAnalysis({
   const [hiddenPercentiles, setHiddenPercentiles] = useState<ReadonlySet<string>>(() => new Set())
   const [hoveredPercentile, setHoveredPercentile] = useState<string | null>(null)
   const [hoveredPoint, setHoveredPoint] = useState<string | null>(null)
+  const [traced, setTraced] = useState<{ id: string; others: string[] } | null>(null)
   const [view, setView] = useState<ChartView>('normal')
   // A zoom held across a change of data can frame a window with nothing in it, so it is tied to the data it was made on and lapses when that changes.
   const [zoomed, setZoomed] = useState<{ data: CsvRow[]; range: ZoomRange } | null>(null)
@@ -459,6 +472,32 @@ export default function CycleTimeAnalysis({
     () => groupPlotPoints(processedData, typeColours),
     [processedData, typeColours],
   )
+
+  // Finished items' days per shown state, for the item trace. Files with no state data have no trace.
+  const stateHistory = useMemo(() => {
+    const hidden = new Set(hiddenStates ?? [])
+    return timeInState(data, TRACE_PERCENTILES).columns.filter(column => !hidden.has(normaliseHeader(column.label)))
+  }, [data, hiddenStates])
+  const traceable = stateHistory.length > 0
+  const finished = useMemo(() => finishedRows(data), [data])
+  // A filter can drop the traced item; the trace goes with it.
+  const tracedItem = traced && traceable ? finished.get(traced.id) : undefined
+  const trace = useMemo(
+    () => (tracedItem ? itemTrace(stateHistory, rowStateDays(tracedItem.row, data), null) : null),
+    [tracedItem, stateHistory, data]
+  )
+  const tracedId = trace ? traced!.id : null
+  const traceIds = useMemo(() => [...finished.keys()].sort((x, y) => x.localeCompare(y, undefined, { numeric: true })), [finished])
+
+  /** A click on a dot traces its first item and offers the rest. */
+  const clickPoint = (point: unknown) => {
+    const datum = ((point as { payload?: PlotPoint })?.payload ?? point) as PlotPoint | undefined
+    if (!traceable || !datum?.itemIds) return
+    const ids = datum.itemIds
+    const keep = tracedId && ids.includes(tracedId) ? tracedId : ids[0]
+    setTraced({ id: keep, others: ids.filter(id => id !== keep) })
+  }
+  const pickTraced = (id: string | null) => setTraced(id ? { id, others: traced?.others.includes(id) ? [traced.id, ...traced.others].filter(other => other !== id) : [] } : null)
 
   const sle = useMemo(
     () => buildSleReport(items, sleDays, slePercentile),
@@ -542,6 +581,9 @@ export default function CycleTimeAnalysis({
    * away the selection the user just made.
    */
   const handleMouseDown = (_state: unknown, event: SyntheticEvent) => {
+    // A press on a dot is a pick for the trace, not the start of a drag; left
+    // to run on, its mouse-up would read as a click and reset the zoom.
+    if (traceable && (event?.target as Element | undefined)?.closest?.('.scatter-dot')) return
     const value = dateAtCursor(event)
     if (value === null) return
     dragEdges.current = { start: value, end: value }
@@ -619,6 +661,9 @@ export default function CycleTimeAnalysis({
           />
           Show average
         </label>
+        {traceable && processedData.length > 0 && (
+          <TraceItemSelect ids={traceIds} value={tracedId} onChange={pickTraced} />
+        )}
         {zoom && (
           <span className="flex items-center gap-2 mb-4 text-sm text-gray-700">
             Zoomed: {formatDate(zoom.left)} – {formatDate(zoom.right)}
@@ -690,7 +735,8 @@ export default function CycleTimeAnalysis({
         </div>
       </div>
 
-      <div ref={chartRef} className={maximised ? 'sheet-plot flex-1 min-h-[16rem] w-full select-none' : 'sheet-plot h-[48rem] w-full select-none'}>
+      <div className={maximised ? 'flex flex-1 min-h-[16rem] w-full gap-4' : 'flex h-[48rem] w-full gap-4'}>
+      <div ref={chartRef} className="sheet-plot h-full min-w-0 flex-1 select-none">
         {isMounted && processedData.length > 0 ? (
           <ResponsiveContainer width="100%" height="100%">
             <ScatterChart
@@ -789,8 +835,9 @@ export default function CycleTimeAnalysis({
                 name="Cycle time"
                 data={plotPoints}
                 dataKey="cycleTime"
-                shape={(props: unknown) => <ScatterDot {...(props as object)} activeKey={hoveredPoint} />}
+                shape={(props: unknown) => <ScatterDot {...(props as object)} activeKey={hoveredPoint} traced={tracedId} clickable={traceable} />}
                 isAnimationActive={false}
+                onClick={(point: unknown) => clickPoint(point)}
                 onMouseEnter={(point: unknown) => setHoveredPoint((point as PlotPoint)?.key ?? null)}
                 onMouseLeave={() => setHoveredPoint(null)}
               />
@@ -806,6 +853,17 @@ export default function CycleTimeAnalysis({
             )}
           </div>
         )}
+      </div>
+      {trace && tracedItem && (
+        <ItemTracePanel
+          itemId={tracedId!}
+          detail={`${tracedItem.itemType === UNTYPED_ITEM_TYPE ? 'Finished' : `${tracedItem.itemType}, finished`} in ${tracedItem.cycleTime} ${tracedItem.cycleTime === 1 ? 'day' : 'days'}`}
+          trace={trace}
+          others={traced!.others}
+          onSelect={id => pickTraced(id)}
+          onClose={() => setTraced(null)}
+        />
+      )}
       </div>
 
       {!maximised && (
