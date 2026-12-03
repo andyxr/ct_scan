@@ -18,6 +18,7 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
            <li>Workflow states panel: merge states by giving them the same name, and untick states to leave them out of the state charts</li>
            <li>Aging Work In Progress by workflow state: one column per state, in workflow order</li>
            <li>Time Spent in State from transitions: every visit to a state counted, with a tail figure per state and the slowest state flagged</li>
+           <li>Trace an item on Aging Work In Progress or Time Spent in State: its days in each workflow state, read against finished items, with states it skipped or has not reached yet marked</li>
          </ul>
          <p className="mt-4 text-center text-gray-700 leading-relaxed">
           More features coming soon!

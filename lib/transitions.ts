@@ -271,6 +271,34 @@ export function itemDates(item: ItemHistory): ItemDates | null {
   return { start: t[startIndex].at, end: Math.max(t[j].at, t[startIndex].at), current }
 }
 
+/** Time per merged state name between start and until, summed across visits. */
+function stateMs(log: TransitionLog, merges: StateMerges, item: ItemHistory, start: number, until: number): Map<string, number> {
+  const ms = new Map<string, number>()
+  const t = item.transitions
+  t.forEach((tr, i) => {
+    const from = Math.max(tr.at, start)
+    const to = Math.min(t[i + 1]?.at ?? until, until)
+    if (to <= from) return
+    const name = displayName(log, merges, tr.to)
+    ms.set(name, (ms.get(name) ?? 0) + to - from)
+  })
+  return ms
+}
+
+/**
+ * Whole days per state for one item, from its start to its end or to until,
+ * whichever comes first: an open item's stay in its current state runs to
+ * until. Keyed by normalised state name; states with no time are absent.
+ * Null for an item not in the log or never started.
+ */
+export function stateDaysUntil(log: TransitionLog, merges: StateMerges, id: string, until: number): Record<string, number> | null {
+  const item = log.items.find(entry => entry.id === id)
+  const dates = item && itemDates(item)
+  if (!item || !dates) return null
+  const ms = stateMs(log, merges, item, dates.start, Math.min(dates.end ?? until, until))
+  return Object.fromEntries([...ms].map(([name, total]) => [normaliseHeader(name), Math.ceil(total / DAY_MS)]))
+}
+
 /**
  * One row per started item. Every row carries every state column, blank where
  * the item spent no time there, so the first row's headers list them all in
@@ -284,18 +312,7 @@ export function toItemRows(log: TransitionLog, merges: StateMerges = {}): CsvRow
     const dates = itemDates(item)
     if (!dates) continue
 
-    const ms = new Map<string, number>()
-    if (dates.end !== null) {
-      const end = dates.end
-      const t = item.transitions
-      t.forEach((tr, i) => {
-        const from = Math.max(tr.at, dates.start)
-        const until = Math.min(t[i + 1]?.at ?? end, end)
-        if (until <= from) return
-        const name = displayName(log, merges, tr.to)
-        ms.set(name, (ms.get(name) ?? 0) + until - from)
-      })
-    }
+    const ms = dates.end === null ? new Map<string, number>() : stateMs(log, merges, item, dates.start, dates.end)
 
     const row: Record<string, string> = {
       item_id: item.id,

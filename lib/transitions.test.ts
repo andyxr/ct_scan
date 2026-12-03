@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectTransitionColumns, missingTransitionHeaders, itemDates, mergedStates, parseDateTime, readTransitionLog, toItemRows, uploadError } from './transitions'
+import { detectTransitionColumns, missingTransitionHeaders, itemDates, mergedStates, parseDateTime, readTransitionLog, stateDaysUntil, toItemRows, uploadError } from './transitions'
 import { detectColumns, hasUsableEstimate, toInProgressItems, toWorkItems } from './csv'
 import { stateColumns, timeInState } from './timeInState'
 
@@ -104,5 +104,23 @@ describe('transition logs', () => {
   it('validates uploads', () => {
     expect(uploadError(LOG)).toBeNull()
     expect(uploadError([row('Task', 'B-1', '01/01/2026 10:00', 'New', 'To Do')])).toMatch(/In Progress/)
+  })
+})
+
+describe('stateDaysUntil', () => {
+  it('runs an open item\'s current state to the until date', () => {
+    expect(stateDaysUntil(log(), {}, 'A-2', new Date(2026, 10, 25, 10).getTime())).toEqual({ inprogress: 10, todo: 5 })
+  })
+
+  it('stops a finished item at its end, and cuts any item at an earlier until', () => {
+    const later = new Date(2027, 0, 1).getTime()
+    expect(stateDaysUntil(log(), {}, 'A-1', later)).toEqual({ inprogress: 4, inreview: 6 })
+    expect(stateDaysUntil(log(), {}, 'A-1', new Date(2026, 8, 3, 9).getTime())).toEqual({ inprogress: 2 })
+  })
+
+  it('keys merged states by their merged name, and is null for unknown or unstarted items', () => {
+    expect(stateDaysUntil(log(), { inreview: 'Review' }, 'A-1', Date.now())).toEqual({ inprogress: 4, review: 6 })
+    expect(stateDaysUntil(log(), {}, 'A-3', Date.now())).toBeNull()
+    expect(stateDaysUntil(log(), {}, 'nope', Date.now())).toBeNull()
   })
 })

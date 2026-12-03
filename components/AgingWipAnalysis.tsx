@@ -2,9 +2,12 @@
 
 import { useMemo, useRef, useState } from 'react'
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceArea, ReferenceLine } from 'recharts'
-import { detectColumns, normaliseHeader, formatDate, toInProgressItems, toWorkItems, type CsvRow } from '@/lib/csv'
+import { UNTYPED_ITEM_TYPE, detectColumns, normaliseHeader, formatDate, toInProgressItems, toWorkItems, type CsvRow } from '@/lib/csv'
 import { agingBands, agingItems, olderThan, type AgingBands, type AgingItem } from '@/lib/aging'
 import { SHEET_INK } from '@/lib/colours'
+import { TRACE_PERCENTILES, itemTrace, rowStateDays } from '@/lib/itemTrace'
+import { timeInState } from '@/lib/timeInState'
+import ItemTracePanel, { TraceItemSelect } from './ItemTracePanel'
 import { DEFAULT_SLE_DAYS } from '@/lib/sle'
 import TypeColourControl from './TypeColourControl'
 import WrappedTick from './WrappedTick'
@@ -22,6 +25,12 @@ interface AgingWipAnalysisProps {
   typeColours?: Record<string, string>
   onTypeColourChange?: (type: string, colour: string) => void
   onResetTypeColours?: () => void
+  /**
+   * Days per state (normalised name) for one item up to a moment, for files
+   * that log transitions. Without it the trace reads the row's state columns,
+   * which a per-item file may leave blank for open items.
+   */
+  stateDaysFor?: (id: string, until: number) => Record<string, number> | null
 }
 
 /** One mark on the chart. Several open items can share a type and an age. */
@@ -126,19 +135,27 @@ function groupPlotPoints(items: AgingItem[], columnOf: (item: AgingItem) => stri
  * Recharts hands `shape` a props bag it types as `unknown`, so the positioning
  * fields are narrowed here rather than declared. Must always return an element.
  */
-function AgingDot({ activeKey, ...props }: { activeKey?: string | null; [key: string]: unknown }) {
+function AgingDot({ activeKey, traced, ...props }: { activeKey?: string | null; traced?: string | null; [key: string]: unknown }) {
   const { cx, cy, payload } = props as { cx?: number; cy?: number; payload?: PlotPoint }
   if (typeof cx !== 'number' || typeof cy !== 'number' || !payload) return <g />
+  // While an item is traced, its dot is ringed in ink and the rest stand back.
+  const holdsTraced = traced ? payload.items.some(item => item.id === traced) : false
   return (
     <circle
       cx={cx}
       cy={cy}
-      r={radiusForCount(payload.items.length)}
+      r={radiusForCount(payload.items.length) + (holdsTraced ? 2 : 0)}
       fill={payload.fill}
+      fillOpacity={traced && !holdsTraced ? 0.25 : undefined}
+      stroke={holdsTraced ? SHEET_INK.ink : undefined}
+      strokeWidth={holdsTraced ? 3 : undefined}
       className={`scatter-dot${activeKey === payload.key ? ' scatter-dot--active' : ''}`}
+      style={{ cursor: 'pointer' }}
     />
   )
 }
+
+const DAY_MS = 86400000
 
 function AgingTooltip({
   active,
@@ -203,12 +220,15 @@ export default function AgingWipAnalysis({
   typeColours,
   onTypeColourChange,
   onResetTypeColours,
+  stateDaysFor,
 }: AgingWipAnalysisProps) {
   const isMounted = useIsClient()
   const [asOf, setAsOf] = useState<number>(() => todayMs())
   const [showSle, setShowSle] = useState(false)
   const [sleDays, setSleDays] = useState(DEFAULT_SLE_DAYS)
   const [hoveredPoint, setHoveredPoint] = useState<string | null>(null)
+  // at: when the item was picked, so an open item's current stay is counted to then, not re-read each render.
+  const [traced, setTraced] = useState<{ id: string; others: string[]; at: number } | null>(null)
   const [groupChoice, setGroupChoice] = useState<GroupBy>('state')
   const [view, setView] = useState<ChartView>('normal')
   const maximised = view === 'maximised'
@@ -262,6 +282,37 @@ export default function AgingWipAnalysis({
     // The SLE is a target, not data, so it has to be pulled into the range or it draws off the chart.
     return Math.ceil(Math.max(oldest, bands.p95, showSle ? sleDays : 0, 1) * 1.1)
   }, [items, bands.p95, showSle, sleDays])
+
+  // Finished items' days per shown state, which a traced item's days are read against.
+  const stateHistory = useMemo(() => {
+    const hidden = new Set(hiddenStates ?? [])
+    return timeInState(data, TRACE_PERCENTILES).columns.filter(column => !hidden.has(normaliseHeader(column.label)))
+  }, [data, hiddenStates])
+  const traceable = stateHistory.length > 0 || Boolean(stateDaysFor)
+
+  // A filter, a hidden state or a new as-of date can drop the traced item; the trace goes with it.
+  const tracedItem = traced ? items.find(item => item.id === traced.id) : undefined
+  const trace = useMemo(() => {
+    if (!tracedItem) return null
+    // Time in the current state runs to the end of the as-of day, but not past now.
+    const until = Math.min(traced!.at, asOf + DAY_MS)
+    const idColumn = detectColumns(data).id
+    const row = idColumn ? data.find(entry => String(entry[idColumn] ?? '').trim() === tracedItem.id) : undefined
+    const days = stateDaysFor?.(tracedItem.id, until) ?? (row ? rowStateDays(row, data) : {})
+    return itemTrace(stateHistory, days, tracedItem.currentState ?? '')
+  }, [traced, tracedItem, asOf, data, stateDaysFor, stateHistory])
+  const tracedId = trace ? traced!.id : null
+  const traceIds = useMemo(() => items.map(item => item.id).sort((x, y) => x.localeCompare(y, undefined, { numeric: true })), [items])
+
+  /** A click on a dot traces its first item and offers the rest. */
+  const clickPoint = (point: unknown) => {
+    const datum = ((point as { payload?: PlotPoint })?.payload ?? point) as PlotPoint | undefined
+    if (!datum?.items) return
+    const ids = datum.items.map(item => item.id)
+    const keep = tracedId && ids.includes(tracedId) ? tracedId : ids[0]
+    setTraced({ id: keep, others: ids.filter(id => id !== keep), at: Date.now() })
+  }
+  const pickTraced = (id: string | null) => setTraced(id ? { id, others: traced?.others.includes(id) ? [traced.id, ...traced.others].filter(other => other !== id) : [], at: Date.now() } : null)
 
   const bandEdge = (key: keyof AgingBands | null, fallback: number) => (key === null ? fallback : bands[key])
 
@@ -338,6 +389,9 @@ export default function AgingWipAnalysis({
             className="w-20 px-2 py-1 border border-gray-300 rounded"
           />
         </label>
+        {traceable && items.length > 0 && (
+          <TraceItemSelect ids={traceIds} value={tracedId} onChange={pickTraced} />
+        )}
         <span className="flex items-center gap-2 mb-4 text-sm text-gray-500">
           Percentiles from {completedCount} completed {completedCount === 1 ? 'item' : 'items'}
         </span>
@@ -357,7 +411,8 @@ export default function AgingWipAnalysis({
         />
       )}
 
-      <div ref={chartRef} className={maximised ? 'sheet-plot flex-1 min-h-[16rem] w-full select-none' : 'sheet-plot h-[40rem] w-full select-none'}>
+      <div className={maximised ? 'flex flex-1 min-h-[16rem] w-full gap-4' : 'flex h-[40rem] w-full gap-4'}>
+      <div ref={chartRef} className="sheet-plot h-full min-w-0 flex-1 select-none">
         {isMounted && items.length > 0 ? (
           <ResponsiveContainer width="100%" height="100%">
             <ScatterChart margin={CHART_MARGIN}>
@@ -432,8 +487,9 @@ export default function AgingWipAnalysis({
                 name="Age"
                 data={plotPoints}
                 dataKey="ageDays"
-                shape={(props: unknown) => <AgingDot {...(props as object)} activeKey={hoveredPoint} />}
+                shape={(props: unknown) => <AgingDot {...(props as object)} activeKey={hoveredPoint} traced={tracedId} />}
                 isAnimationActive={false}
+                onClick={(point: unknown) => traceable && clickPoint(point)}
                 onMouseEnter={(point: unknown) => setHoveredPoint((point as PlotPoint)?.key ?? null)}
                 onMouseLeave={() => setHoveredPoint(null)}
               />
@@ -446,6 +502,17 @@ export default function AgingWipAnalysis({
             </p>
           </div>
         )}
+      </div>
+      {trace && tracedItem && (
+        <ItemTracePanel
+          itemId={tracedItem.id}
+          detail={`${tracedItem.itemType === UNTYPED_ITEM_TYPE ? 'Open' : `${tracedItem.itemType}, open`}, ${tracedItem.ageDays} ${tracedItem.ageDays === 1 ? 'day' : 'days'} old${tracedItem.currentState ? `, in ${tracedItem.currentState}` : ''}`}
+          trace={trace}
+          others={traced!.others}
+          onSelect={id => pickTraced(id)}
+          onClose={() => setTraced(null)}
+        />
+      )}
       </div>
 
       {!maximised && items.length > 0 && (

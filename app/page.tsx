@@ -26,7 +26,7 @@ import ThemeSelect from '@/components/ThemeSelect'
 import SplashScreen from '@/components/SplashScreen'
 import GuidedTour, { TourOffer } from '@/components/GuidedTour'
 import { DEMO_DATA } from '@/lib/demoData'
-import { detectTransitionColumns, mergedStates, readTransitionLog, toItemRows, type StateMerges } from '@/lib/transitions'
+import { detectTransitionColumns, mergedStates, readTransitionLog, stateDaysUntil, toItemRows, type StateMerges } from '@/lib/transitions'
 import StateMergeControl from '@/components/StateMergeControl'
 import { scanBatchCloses } from '@/lib/batchCloses'
 import BatchCloseModal from '@/components/BatchCloseModal'
@@ -114,6 +114,11 @@ export default function Home() {
   )
   const workflowStates = useMemo(
     () => (transitionLog ? mergedStates(transitionLog, stateMerges) : undefined),
+    [transitionLog, stateMerges]
+  )
+  // Per-item days per state to any moment, so an open item's trace includes its current state so far.
+  const stateDaysFor = useMemo(
+    () => (transitionLog ? (id: string, until: number) => stateDaysUntil(transitionLog, stateMerges, id, until) : undefined),
     [transitionLog, stateMerges]
   )
   const columns = useMemo(() => detectColumns(csvData), [csvData])
@@ -370,6 +375,7 @@ export default function Home() {
               data={filteredData}
               stateOrder={workflowStates}
               hiddenStates={hiddenStates}
+              stateDaysFor={stateDaysFor}
               typeColours={typeColours}
               onTypeColourChange={(type, colour) => setColourOverrides(prev => ({ ...prev, [type]: colour }))}
               onResetTypeColours={() => setColourOverrides({})}

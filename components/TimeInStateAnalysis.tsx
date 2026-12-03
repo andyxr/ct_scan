@@ -2,10 +2,12 @@
 
 import { useMemo, useRef, useState } from 'react'
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, ResponsiveContainer, ReferenceArea } from 'recharts'
-import { normaliseHeader, type CsvRow } from '@/lib/csv'
+import { UNTYPED_ITEM_TYPE, cycleTimeFor, detectColumns, itemTypeOf, normaliseHeader, type CsvRow } from '@/lib/csv'
 import { PERCENTILE_LINES, SHEET_INK } from '@/lib/colours'
 import { timeInState, type StateEntry, type TimeColumn } from '@/lib/timeInState'
+import { itemTrace, rowStateDays } from '@/lib/itemTrace'
 import Reading from './Reading'
+import ItemTracePanel, { TraceItemSelect } from './ItemTracePanel'
 import WrappedTick from './WrappedTick'
 import ExportPngButton from './ExportPngButton'
 import ChartViewToggle, { ChartView, useEscapeToRestore } from './ChartViewToggle'
@@ -162,7 +164,7 @@ function radiusForCount(count: number): number {
 }
 
 /** Recharts types shape props as unknown, so positions are narrowed here. Must always return an element. */
-function PlotShape({ activeKey, ...props }: { activeKey?: string | null; [key: string]: unknown }) {
+function PlotShape({ activeKey, traced, ...props }: { activeKey?: string | null; traced?: string | null; [key: string]: unknown }) {
   const { cx, cy, payload } = props as { cx?: number; cy?: number; payload?: PlotPoint }
   if (typeof cx !== 'number' || typeof cy !== 'number' || !payload) return <g />
   if (payload.kind === 'mark') {
@@ -178,13 +180,19 @@ function PlotShape({ activeKey, ...props }: { activeKey?: string | null; [key: s
       />
     )
   }
+  // While an item is traced, its dots are ringed in ink and the rest stand back.
+  const holdsTraced = traced ? payload.entries.some(entry => entry.id === traced) : false
   return (
     <circle
       cx={cx}
       cy={cy}
-      r={radiusForCount(payload.entries.length)}
+      r={radiusForCount(payload.entries.length) + (holdsTraced ? 2 : 0)}
       fill={SHEET_INK.green}
+      fillOpacity={traced && !holdsTraced ? 0.25 : undefined}
+      stroke={holdsTraced ? SHEET_INK.ink : undefined}
+      strokeWidth={holdsTraced ? 3 : undefined}
       className={`scatter-dot${activeKey === payload.key ? ' scatter-dot--active' : ''}`}
+      style={{ cursor: 'pointer' }}
     />
   )
 }
@@ -281,6 +289,7 @@ export default function TimeInStateAnalysis({ data, hiddenStates, unflaggedState
   const [hoveredPoint, setHoveredPoint] = useState<string | null>(null)
   const [bandHover, setBandHover] = useState<BandHover | null>(null)
   const [pointHover, setPointHover] = useState<{ point: PlotPoint; place: HoverPlace } | null>(null)
+  const [traced, setTraced] = useState<{ id: string; others: string[] } | null>(null)
 
   /** Recharts passes the hovered point (its fields spread, the datum under payload) and the mouse event. */
   const hoverPoint = (point: unknown, event: unknown) => {
@@ -322,6 +331,39 @@ export default function TimeInStateAnalysis({ data, hiddenStates, unflaggedState
       dash: line.dash,
     }))), [result, hidden])
 
+  // Finished items by id, for the trace: the same rows the chart's dots come from.
+  const finished = useMemo(() => {
+    const columnMap = detectColumns(data)
+    const byId = new Map<string, { row: CsvRow; cycleTime: number; itemType: string }>()
+    if (!columnMap.id) return byId
+    for (const row of data) {
+      const cycleTime = cycleTimeFor(row, columnMap)
+      const id = String(row[columnMap.id] ?? '').trim()
+      if (cycleTime === null || !id || byId.has(id)) continue
+      const itemType = (columnMap.itemType && itemTypeOf(row, columnMap.itemType)) || UNTYPED_ITEM_TYPE
+      byId.set(id, { row, cycleTime, itemType })
+    }
+    return byId
+  }, [data])
+  // A filter can drop the traced item; the trace goes with it.
+  const tracedItem = traced ? finished.get(traced.id) : undefined
+  const trace = useMemo(
+    () => (traced && tracedItem ? itemTrace(result.columns, rowStateDays(tracedItem.row, data), null) : null),
+    [traced, tracedItem, result, data]
+  )
+  const tracedId = trace ? traced!.id : null
+  const traceIds = useMemo(() => [...finished.keys()].sort((x, y) => x.localeCompare(y, undefined, { numeric: true })), [finished])
+
+  /** A click on a dot traces its first item and offers the rest; a mark click does nothing. */
+  const clickPoint = (point: unknown) => {
+    const datum = ((point as { payload?: PlotPoint })?.payload ?? point) as PlotPoint | undefined
+    if (datum?.kind !== 'dot') return
+    const ids = datum.entries.map(entry => entry.id)
+    const keep = tracedId && ids.includes(tracedId) ? tracedId : ids[0]
+    setTraced({ id: keep, others: ids.filter(id => id !== keep) })
+  }
+  const pickTraced = (id: string | null) => setTraced(id ? { id, others: traced?.others.includes(id) ? [traced.id, ...traced.others].filter(other => other !== id) : [] } : null)
+
   const yMax = Math.ceil(Math.max(1, ...dots.map(dot => dot.days)) * 1.1)
   const hasData = dots.length > 0
 
@@ -352,6 +394,9 @@ export default function TimeInStateAnalysis({ data, hiddenStates, unflaggedState
       )}
 
       <div className="flex flex-wrap items-center gap-4 mb-3 text-sm text-gray-700">
+        {hasData && traceIds.length > 0 && (
+          <TraceItemSelect ids={traceIds} value={tracedId} onChange={pickTraced} className="" />
+        )}
         <span>Percentiles</span>
         {PERCENTILE_LINES.map(line => (
           <label key={line.name} className="flex items-center gap-2 cursor-pointer">
@@ -370,7 +415,8 @@ export default function TimeInStateAnalysis({ data, hiddenStates, unflaggedState
         ))}
       </div>
 
-      <div ref={chartRef} className={maximised ? 'sheet-plot relative flex-1 min-h-[16rem] w-full select-none' : 'sheet-plot relative h-[40rem] w-full select-none'}>
+      <div className={maximised ? 'flex flex-1 min-h-[16rem] w-full gap-4' : 'flex h-[40rem] w-full gap-4'}>
+      <div ref={chartRef} className="sheet-plot relative h-full min-w-0 flex-1 select-none">
         {bandHover && (
           <div
             className="pointer-events-none absolute z-10 bg-white p-3 border-2 border-gray-300 rounded shadow-lg text-sm"
@@ -440,8 +486,9 @@ export default function TimeInStateAnalysis({ data, hiddenStates, unflaggedState
                 name="Items"
                 data={dots}
                 dataKey="days"
-                shape={(props: unknown) => <PlotShape {...(props as object)} activeKey={hoveredPoint} />}
+                shape={(props: unknown) => <PlotShape {...(props as object)} activeKey={hoveredPoint} traced={tracedId} />}
                 isAnimationActive={false}
+                onClick={(point: unknown) => clickPoint(point)}
                 onMouseEnter={(point: unknown, _index: number, event: unknown) => hoverPoint(point, event)}
                 onMouseMove={(point: unknown, _index: number, event: unknown) => hoverPoint(point, event)}
                 onMouseLeave={clearPointHover}
@@ -463,6 +510,17 @@ export default function TimeInStateAnalysis({ data, hiddenStates, unflaggedState
             <p className="text-gray-500">{!isMounted ? 'Loading chart...' : 'No finished items with days per state match the current filter'}</p>
           </div>
         )}
+      </div>
+      {trace && tracedItem && hasData && (
+        <ItemTracePanel
+          itemId={tracedId!}
+          detail={`${tracedItem.itemType === UNTYPED_ITEM_TYPE ? 'Finished' : `${tracedItem.itemType}, finished`} in ${tracedItem.cycleTime} ${dayNoun(tracedItem.cycleTime)}`}
+          trace={trace}
+          others={traced!.others}
+          onSelect={id => pickTraced(id)}
+          onClose={() => setTraced(null)}
+        />
+      )}
       </div>
 
       {!maximised && hasData && (
