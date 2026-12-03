@@ -15,7 +15,7 @@ import {
   toWorkItems,
   validationError,
 } from './csv'
-import { DEMO_DATA } from './demoData'
+import { DEMO_ITEMS } from './demoData'
 
 const minimal = [
   { item_id: 'A-1', start_date: '02/01/2025', end_date: '06/01/2025' },
@@ -121,7 +121,7 @@ describe('validationError', () => {
   it('accepts a minimal file, a text estimate, and the demo data', () => {
     expect(validationError(minimal)).toBeNull()
     expect(validationError([{ item_id: 'E-1', start_date: '02/01/2025', end_date: '06/01/2025', estimate: 'Small' }])).toBeNull()
-    expect(validationError(DEMO_DATA)).toBeNull()
+    expect(validationError(DEMO_ITEMS)).toBeNull()
   })
 })
 

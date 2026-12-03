@@ -1,3 +1,6 @@
+import type { CsvRow } from './csv'
+import { detectTransitionColumns, readTransitionLog, toItemRows } from './transitions'
+
 /**
  * Synthetic sample data, so a first-time user can see every analysis working
  * before they have a CSV of their own.
@@ -39,16 +42,25 @@
  * real content here and they are stable, so the shape of the data never changes
  * — only where it sits on the calendar.
  *
- * Headers are the canonical contract names, matching the worked example shown on
- * the upload screen. The demo is routed through validationError like any upload,
- * so it cannot drift from the contract.
+ * The file is a transition log, one row per status change, so the demo also
+ * shows Time Spent in State, Aging columns by workflow state and the Workflow
+ * states panel. Each item moves To Do, In Progress, Review, Ready for Test,
+ * Testing, Done, skipping a state it would spend no whole day in. Tasks go
+ * through Code Review rather than Review: the same step under another name,
+ * so the panel's merge has something to merge. Ready for Test takes the
+ * biggest share of each item's time, and items that ran long spent the extra
+ * days waiting there, so Time Spent in State flags that queue as the slowest.
+ *
+ * Headers are the canonical transition-log names. The demo is routed through
+ * uploadError like any upload, so it cannot drift from the contract.
  */
 export type DemoRow = {
   item_id: string
-  start_date: string
-  end_date: string
-  estimate: string
   item_type: string
+  estimate: string
+  transition_date: string
+  from_state: string
+  to_state: string
 }
 
 /**
@@ -61,7 +73,19 @@ interface DemoSpec {
   end: number | null
   estimate: string
   itemType: string
+  /** Open items only: the state the item sits in now. */
+  current?: WorkState
 }
+
+type WorkState = 'In Progress' | 'Review' | 'Ready for Test' | 'Testing'
+
+const WORK_STATES: readonly WorkState[] = ['In Progress', 'Review', 'Ready for Test', 'Testing']
+
+/** Where a finished item enters each work state, as fractions of its first BASE_DAYS. */
+const STATE_STARTS = [0, 0.25, 0.4, 0.85]
+
+/** Cycle time past this many days is spent waiting in Ready for Test. */
+const BASE_DAYS = 12
 
 /** Day offset of the newest completion; the anchor puts it on today. */
 const WINDOW_DAYS = 76
@@ -101,41 +125,80 @@ const DEMO_SPECS: DemoSpec[] = [
   // Still in progress. Ages below are as of the newest completion, which the
   // anchor puts on today: WINDOW_DAYS - start + 1, counted inclusively the way
   // ageInDays does. Completed cycle times give p50 7, p75 10, p85 12, p95 ~23.
-  { start: 74, end: null, estimate: '2', itemType: 'Story' }, //  3 days, under p50
-  { start: 73, end: null, estimate: '1', itemType: 'Bug' },   //  4 days, under p50
-  { start: 72, end: null, estimate: '3', itemType: 'Story' }, //  5 days, under p50
-  { start: 66, end: null, estimate: '5', itemType: 'Story' }, // 11 days, past p75
-  { start: 65, end: null, estimate: '3', itemType: 'Task' },  // 12 days, past p75
-  { start: 41, end: null, estimate: '8', itemType: 'Story' }, // 36 days, past p95
-  { start: 32, end: null, estimate: '5', itemType: 'Bug' },   // 45 days, past p95
+  { start: 74, end: null, estimate: '2', itemType: 'Story', current: 'In Progress' },     //  3 days, under p50
+  { start: 73, end: null, estimate: '1', itemType: 'Bug', current: 'Review' },            //  4 days, under p50
+  { start: 72, end: null, estimate: '3', itemType: 'Story', current: 'In Progress' },     //  5 days, under p50
+  { start: 66, end: null, estimate: '5', itemType: 'Story', current: 'Review' },          // 11 days, past p75
+  { start: 65, end: null, estimate: '3', itemType: 'Task', current: 'Ready for Test' },   // 12 days, past p75
+  { start: 41, end: null, estimate: '8', itemType: 'Story', current: 'Ready for Test' },  // 36 days, past p95
+  { start: 32, end: null, estimate: '5', itemType: 'Bug', current: 'Testing' },           // 45 days, past p95
 ]
 
-function formatDemoDate(date: Date): string {
+/** Transitions land mid-morning, as a tracker would record them. */
+const TRANSITION_HOUR = 9
+
+function formatDemoDateTime(date: Date): string {
   const pad = (n: number) => n.toString().padStart(2, '0')
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 /**
- * Build the demo rows against an anchor date, defaulting to today. Offset 0 is
+ * The states one item entered, as [name, day offset], oldest first. A state
+ * the next one is entered on the same day is dropped: no whole day in it.
+ */
+function moves(spec: DemoSpec): [string, number][] {
+  const name = (state: WorkState) => (state === 'Review' && spec.itemType === 'Task' ? 'Code Review' : state)
+  let steps: [string, number][]
+  if (spec.end === null) {
+    // Open: evenly through each state up to the current one.
+    const reached = WORK_STATES.slice(0, WORK_STATES.indexOf(spec.current ?? 'In Progress') + 1)
+    const age = WINDOW_DAYS - spec.start
+    steps = reached.map((state, i) => [name(state), spec.start + Math.round((age * i) / reached.length)])
+  } else {
+    const days = spec.end - spec.start
+    const base = Math.min(days, BASE_DAYS)
+    const wait = days - base
+    steps = WORK_STATES.map((state, i) => [
+      name(state),
+      spec.start + Math.round(base * STATE_STARTS[i]) + (state === 'Testing' ? wait : 0),
+    ])
+    steps.push(['Done', spec.end])
+  }
+  return steps.filter(([, day], i) => i === steps.length - 1 || steps[i + 1][1] > day)
+}
+
+/**
+ * Build the demo log against an anchor date, defaulting to today. Offset 0 is
  * WINDOW_DAYS before the anchor, so the newest completion lands on the anchor
  * itself and open items read as a handful of days old.
  */
 export function buildDemoData(anchor: Date = new Date()): DemoRow[] {
   const origin = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - WINDOW_DAYS)
-  const dateAt = (offset: number) =>
-    formatDemoDate(new Date(origin.getFullYear(), origin.getMonth(), origin.getDate() + offset))
+  const at = (offset: number) =>
+    formatDemoDateTime(new Date(origin.getFullYear(), origin.getMonth(), origin.getDate() + offset, TRANSITION_HOUR))
 
-  return DEMO_SPECS.map((spec, index) => ({
-    item_id: `DEMO-${index + 1}`,
-    start_date: dateAt(spec.start),
-    end_date: spec.end === null ? '' : dateAt(spec.end),
-    estimate: spec.estimate,
-    item_type: spec.itemType,
-  }))
+  return DEMO_SPECS.flatMap((spec, index) => {
+    let from = 'To Do'
+    return moves(spec).map(([to, day]) => {
+      const row = {
+        item_id: `DEMO-${index + 1}`,
+        item_type: spec.itemType,
+        estimate: spec.estimate,
+        transition_date: at(day),
+        from_state: from,
+        to_state: to,
+      }
+      from = to
+      return row
+    })
+  })
 }
 
 /**
- * The demo dataset as of module load. Fine for a session that lasts minutes;
+ * The demo log as of module load. Fine for a session that lasts minutes;
  * call buildDemoData() directly if a later anchor matters.
  */
 export const DEMO_DATA: DemoRow[] = buildDemoData()
+
+/** DEMO_DATA folded into one row per item, the shape the analyses read. */
+export const DEMO_ITEMS: CsvRow[] = toItemRows(readTransitionLog(DEMO_DATA, detectTransitionColumns(DEMO_DATA)!))

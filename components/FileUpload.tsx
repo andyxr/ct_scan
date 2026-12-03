@@ -276,7 +276,7 @@ export default function FileUpload({ onUpload }: FileUploadProps) {
           Use demo data
         </span>
         <p className="text-sm text-gray-600 mt-1">
-          37 sample items with estimates and types, spanning three months: 30 completed and 7 still in progress
+          37 sample items with estimates, types and workflow states, spanning three months: 30 completed and 7 still in progress
         </p>
       </button>
       </div>

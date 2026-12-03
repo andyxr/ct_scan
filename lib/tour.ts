@@ -59,14 +59,14 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'byo-csv',
     title: 'Bring your own CSV',
-    body: 'Drop an export from your tracker here, or click to browse. It needs item_id, start_date and end_date; estimate and item_type unlock more. The notes above show the shapes it accepts. Your file is read in the browser and never uploaded.',
+    body: 'Drop an export from your tracker here, or click to browse. It needs item_id, start_date and end_date, or one row per status change; estimate and item_type unlock more. The notes above show the shapes it accepts. Your file is read in the browser and never uploaded.',
     scene: { screen: 'upload' },
     target: 'byo-csv',
   },
   {
     id: 'demo-data',
     title: 'Or use demo data',
-    body: 'No export to hand? Demo data loads 37 sample items across three months: 30 finished and 7 still in progress. The tour loads it next.',
+    body: 'No export to hand? Demo data loads a sample status-change log: 37 items across three months, 30 finished and 7 still in progress. The tour loads it next.',
     scene: { screen: 'upload' },
     target: 'demo-data',
   },
@@ -101,8 +101,23 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'aging-wip',
     title: 'Aging Work In Progress',
-    body: 'Each dot is an item still open, placed by how long it has been running, against the percentiles of finished work. An item climbing past the 85th line needs a conversation.',
+    body: 'Each dot is an item still open, in a column for the workflow state it sits in, placed by how long it has been running against the percentiles of finished work. Columns can switch to item type. An item climbing past the 85th line needs a conversation.',
     scene: { screen: 'analysis', id: 'aging-wip' },
+    target: 'analysis-panel',
+  },
+  {
+    id: 'workflow-states',
+    title: 'Workflow states',
+    body: 'A file of status changes lists its workflow states here. Untick a state to leave it out of Aging Work In Progress and Time Spent in State. Give two states the same name to merge them: in the demo, Review and Code Review are one step under two names. The tour has opened it for you.',
+    scene: { screen: 'analysis', id: 'aging-wip' },
+    target: 'workflow-states',
+    ensure: { target: 'workflow-states-toggle', state: 'open' },
+  },
+  {
+    id: 'time-in-state',
+    title: 'Time Spent in State',
+    body: 'Days finished items spent in each workflow state, with a heat strip of that state’s percentiles behind its column. The tail figure under each, 85th over median, tells a uniformly slow state from one where a few items get stuck. The slowest state is flagged; Don’t flag this state drops one you expect to be slow.',
+    scene: { screen: 'analysis', id: 'time-in-state' },
     target: 'analysis-panel',
   },
   {

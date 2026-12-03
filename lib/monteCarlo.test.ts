@@ -12,7 +12,7 @@ import {
   simulateItemCount,
   throughputFrom,
 } from './monteCarlo'
-import { DEMO_DATA } from './demoData'
+import { DEMO_ITEMS } from './demoData'
 
 /** Cycles through the sample space in order, so a trial's draws are fully determined. */
 function cyclingRng(length: number) {
@@ -66,7 +66,7 @@ describe('simulateDaysToTarget', () => {
   })
 
   it('orders confidence levels so more confidence means more days', () => {
-    const { throughputArray } = throughputFrom(DEMO_DATA)
+    const { throughputArray } = throughputFrom(DEMO_ITEMS)
     const { stats } = simulateDaysToTarget(throughputArray, 20, 5000)
     expect(stats.p50).toBeLessThanOrEqual(stats.p85)
     expect(stats.p85).toBeLessThanOrEqual(stats.p95)
@@ -83,7 +83,7 @@ describe('simulateItemCount', () => {
   })
 
   it('orders confidence levels so more confidence means fewer items', () => {
-    const { throughputArray } = throughputFrom(DEMO_DATA)
+    const { throughputArray } = throughputFrom(DEMO_ITEMS)
     const { stats } = simulateItemCount(throughputArray, 30, 5000)
     expect(stats.p95).toBeLessThanOrEqual(stats.p85)
     expect(stats.p85).toBeLessThanOrEqual(stats.p50)
@@ -100,7 +100,7 @@ describe('the two modes agree', () => {
   // The property that proves the inversion: if 85% of trials complete at least
   // k items in 30 days, then 85% of trials reach k items within about 30 days.
   it('rounds back to the horizon it started from', () => {
-    const { throughputArray } = throughputFrom(DEMO_DATA)
+    const { throughputArray } = throughputFrom(DEMO_ITEMS)
     const horizon = 30
     const items = simulateItemCount(throughputArray, horizon, 20000).stats.p85
     const days = simulateDaysToTarget(throughputArray, items, 20000).stats.p85

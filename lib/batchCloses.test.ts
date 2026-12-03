@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { capBatchCloses, scanBatchCloses } from './batchCloses'
 import { throughputFrom } from './monteCarlo'
 import { formatDate, type CsvRow } from './csv'
-import { DEMO_DATA } from './demoData'
+import { DEMO_ITEMS } from './demoData'
 
 /** One row per completion, day i of `counts` falling i days after `first`. */
 function rowsFromDailyCounts(counts: number[], first: Date): CsvRow[] {
@@ -47,7 +47,7 @@ describe('scanBatchCloses', () => {
   })
 
   it('flags nothing in the demo data', () => {
-    expect(scanBatchCloses(DEMO_DATA).closes).toEqual([])
+    expect(scanBatchCloses(DEMO_ITEMS).closes).toEqual([])
   })
 })
 

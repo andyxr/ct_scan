@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { displayName, mergedStates, stateKey, type StateMerges, type TransitionLog } from '@/lib/transitions'
 
 interface StateMergeControlProps {
@@ -23,6 +24,7 @@ export default function StateMergeControl({ log, value, onChange, hidden, onHidd
   const isMerged = Object.keys(value).length > 0
   const hiddenCount = merged.filter(name => hidden.includes(stateKey(name))).length
   const listId = 'state-merge-names'
+  const [open, setOpen] = useState(false)
 
   const rename = (key: string, name: string) => {
     const next = { ...value }
@@ -37,8 +39,13 @@ export default function StateMergeControl({ log, value, onChange, hidden, onHidd
   }
 
   return (
-    <details className="mb-4 text-sm text-gray-700">
-      <summary className="cursor-pointer select-none">
+    <details
+      data-tour="workflow-states"
+      open={open}
+      onToggle={e => setOpen(e.currentTarget.open)}
+      className="mb-4 text-sm text-gray-700"
+    >
+      <summary data-tour="workflow-states-toggle" data-tour-state={open ? 'open' : 'closed'} className="cursor-pointer select-none">
         Workflow states: {merged.length}
         {isMerged && <span className="text-gray-500"> (merged from {log.states.length})</span>}
         {hiddenCount > 0 && <span className="text-gray-500"> · {hiddenCount} hidden</span>}
