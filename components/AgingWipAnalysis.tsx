@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react'
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceArea, ReferenceLine } from 'recharts'
-import { detectColumns, formatDate, toInProgressItems, toWorkItems, type CsvRow } from '@/lib/csv'
+import { detectColumns, normaliseHeader, formatDate, toInProgressItems, toWorkItems, type CsvRow } from '@/lib/csv'
 import { agingBands, agingItems, olderThan, type AgingBands, type AgingItem } from '@/lib/aging'
 import { SHEET_INK } from '@/lib/colours'
 import { DEFAULT_SLE_DAYS } from '@/lib/sle'
@@ -16,6 +16,8 @@ interface AgingWipAnalysisProps {
   data: CsvRow[]
   /** Workflow states in order, for files that know them. Columns follow it; states it lacks come first. */
   stateOrder?: string[]
+  /** State keys (normalised names) whose open items are left off the chart. */
+  hiddenStates?: readonly string[]
   /** Colour per item type, keyed by the file's full type list. Absent for files with no item_type column. */
   typeColours?: Record<string, string>
   onTypeColourChange?: (type: string, colour: string) => void
@@ -197,6 +199,7 @@ function sleSummary(items: AgingItem[], sleDays: number): string {
 export default function AgingWipAnalysis({
   data,
   stateOrder,
+  hiddenStates,
   typeColours,
   onTypeColourChange,
   onResetTypeColours,
@@ -213,10 +216,13 @@ export default function AgingWipAnalysis({
 
   useEscapeToRestore(view, () => setView('normal'))
 
-  const { items, bands, completedCount, columns, plotPoints, hasStates } = useMemo(() => {
+  const { items, bands, completedCount, columns, plotPoints, hasStates, hiddenCount } = useMemo(() => {
     const columnMap = detectColumns(data)
     const completed = toWorkItems(data, columnMap)
-    const items = agingItems(toInProgressItems(data, columnMap), asOf)
+    const allItems = agingItems(toInProgressItems(data, columnMap), asOf)
+    // Hidden states drop their open items; percentiles still read every completed item.
+    const hidden = new Set(hiddenStates ?? [])
+    const items = allItems.filter(item => !item.currentState || !hidden.has(normaliseHeader(item.currentState)))
     const typeOrder = Object.keys(typeColours ?? {})
     const typed = typeOrder.length > 0 && Boolean(columnMap.itemType)
     const hasStates = items.some(item => item.currentState)
@@ -247,8 +253,9 @@ export default function AgingWipAnalysis({
       plotPoints: groupPlotPoints(items, columnOf, typed ? typeColours : undefined)
         .sort((a, b) => columns.indexOf(a.column) - columns.indexOf(b.column)),
       hasStates,
+      hiddenCount: allItems.length - items.length,
     }
-  }, [data, asOf, typeColours, stateOrder, groupChoice])
+  }, [data, asOf, typeColours, stateOrder, hiddenStates, groupChoice])
 
   const yMax = useMemo(() => {
     const oldest = items[0]?.ageDays ?? 0
@@ -334,6 +341,11 @@ export default function AgingWipAnalysis({
         <span className="flex items-center gap-2 mb-4 text-sm text-gray-500">
           Percentiles from {completedCount} completed {completedCount === 1 ? 'item' : 'items'}
         </span>
+        {hiddenCount > 0 && (
+          <span className="flex items-center gap-2 mb-4 text-sm text-gray-500">
+            {hiddenCount} open {hiddenCount === 1 ? 'item' : 'items'} in hidden states
+          </span>
+        )}
       </div>
 
       {typeColours && onTypeColourChange && onResetTypeColours && (

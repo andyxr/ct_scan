@@ -91,6 +91,8 @@ export default function Home() {
   /** The file as uploaded: one row per item, or one row per status transition. */
   const [upload, setUpload] = useState<CsvRow[]>([])
   const [stateMerges, setStateMerges] = useState<StateMerges>({})
+  /** State keys left out of the state charts. */
+  const [hiddenStates, setHiddenStates] = useState<string[]>([])
   const [selectedAction, setSelectedAction] = useState<AnalysisAction>(null)
   /** Empty means All. */
   const [itemTypeSelection, setItemTypeSelection] = useState<string[]>([])
@@ -142,6 +144,7 @@ export default function Home() {
   const beforeTour = useRef<{
     upload: CsvRow[]
     stateMerges: StateMerges
+    hiddenStates: string[]
     selectedAction: AnalysisAction
     itemTypeSelection: string[]
     dateRange: DateRange
@@ -163,6 +166,7 @@ export default function Home() {
   const handleFileUpload = (data: CsvRow[]) => {
     setUpload(data)
     setStateMerges({})
+    setHiddenStates([])
     setSelectedAction(null)
     setItemTypeSelection([])
     setDateRange(OPEN_DATE_RANGE)
@@ -177,6 +181,7 @@ export default function Home() {
   const handleReset = () => {
     setUpload([])
     setStateMerges({})
+    setHiddenStates([])
     setSelectedAction(null)
     setItemTypeSelection([])
     setDateRange(OPEN_DATE_RANGE)
@@ -208,7 +213,7 @@ export default function Home() {
   const startTour = () => {
     markTourOffered()
     if (tourStep !== null) return
-    beforeTour.current = { upload, stateMerges, selectedAction, itemTypeSelection, dateRange, colourOverrides, batchCloseChoice }
+    beforeTour.current = { upload, stateMerges, hiddenStates, selectedAction, itemTypeSelection, dateRange, colourOverrides, batchCloseChoice }
     goToTourStep(0)
   }
 
@@ -218,6 +223,7 @@ export default function Home() {
     if (!before) return
     setUpload(before.upload)
     setStateMerges(before.stateMerges)
+    setHiddenStates(before.hiddenStates)
     setSelectedAction(before.selectedAction)
     setItemTypeSelection(before.itemTypeSelection)
     setDateRange(before.dateRange)
@@ -330,7 +336,13 @@ export default function Home() {
           />
 
           {transitionLog && (
-            <StateMergeControl log={transitionLog} value={stateMerges} onChange={setStateMerges} />
+            <StateMergeControl
+              log={transitionLog}
+              value={stateMerges}
+              onChange={setStateMerges}
+              hidden={hiddenStates}
+              onHiddenChange={setHiddenStates}
+            />
           )}
 
           <div data-tour="analysis-panel">
@@ -351,6 +363,7 @@ export default function Home() {
             <AgingWipAnalysis
               data={filteredData}
               stateOrder={workflowStates}
+              hiddenStates={hiddenStates}
               typeColours={typeColours}
               onTypeColourChange={(type, colour) => setColourOverrides(prev => ({ ...prev, [type]: colour }))}
               onResetTypeColours={() => setColourOverrides({})}
@@ -358,7 +371,7 @@ export default function Home() {
           )}
 
           {selectedAction === 'time-in-state' && (
-            <TimeInStateAnalysis data={filteredData} />
+            <TimeInStateAnalysis data={filteredData} hiddenStates={hiddenStates} />
           )}
 
           {selectedAction === 'process-behaviour' && (

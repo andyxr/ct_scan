@@ -1,8 +1,8 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
-import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceArea } from 'recharts'
-import { type CsvRow } from '@/lib/csv'
+import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, ResponsiveContainer, ReferenceArea } from 'recharts'
+import { normaliseHeader, type CsvRow } from '@/lib/csv'
 import { PERCENTILE_LINES, SHEET_INK } from '@/lib/colours'
 import { timeInState, type StateEntry, type TimeColumn } from '@/lib/timeInState'
 import Reading from './Reading'
@@ -62,6 +62,33 @@ function bandReading(band: (typeof HEAT_BANDS)[number], column: TimeColumn, top:
       : `Between the ${ordinal(band.from)} and ${ordinal(band.to)} percentiles`
   const share = Math.round(((band.to ?? 1) - (band.from ?? 0)) * 100)
   return { column: column.label, title, range: `${low.toFixed(1)} to ${high.toFixed(1)} days`, share: `About ${share}% of items` }
+}
+
+/** Where a hover overlay sits in the plot, opening toward the centre. */
+interface HoverPlace {
+  x: number
+  y: number
+  flipX: boolean
+  flipY: boolean
+}
+
+/**
+ * The overlay sits beside the pointer, in plot coordinates. Recharts' own
+ * Tooltip is not used: with two scatter series (items and percentile marks) it
+ * resolved the hovered index against the wrong series and named the wrong item.
+ */
+function hoverPlace(event: { clientX: number; clientY: number }, box: DOMRect): HoverPlace {
+  const x = event.clientX - box.left
+  const y = event.clientY - box.top
+  return { x, y, flipX: x > box.width / 2, flipY: y > box.height / 2 }
+}
+
+function placeStyle(place: HoverPlace): React.CSSProperties {
+  return {
+    left: place.x + (place.flipX ? -16 : 16),
+    top: place.y + (place.flipY ? -16 : 16),
+    transform: `translate(${place.flipX ? '-100%' : '0'}, ${place.flipY ? '-100%' : '0'})`,
+  }
 }
 
 interface BandHover {
@@ -166,9 +193,7 @@ function dayNoun(days: number): string {
   return days === 1 ? 'day' : 'days'
 }
 
-function PlotTooltip({ active, payload }: { active?: boolean; payload?: ReadonlyArray<{ payload?: PlotPoint }> }) {
-  if (!active || !payload?.[0]?.payload) return null
-  const point = payload[0].payload
+function PlotTooltip({ point }: { point: PlotPoint }) {
   if (point.kind === 'mark') {
     return (
       <div className="bg-white p-3 border-2 border-gray-300 rounded shadow-lg">
@@ -197,18 +222,38 @@ function summary(columns: TimeColumn[], itemCount: number): string {
   return parts.join(' ')
 }
 
-export default function TimeInStateAnalysis({ data }: { data: CsvRow[] }) {
+/** hiddenStates: state keys (normalised names) left off the chart. */
+export default function TimeInStateAnalysis({ data, hiddenStates }: { data: CsvRow[]; hiddenStates?: readonly string[] }) {
   const isMounted = useIsClient()
   const [hidden, setHidden] = useState<ReadonlySet<number>>(() => new Set())
   const [hoveredPoint, setHoveredPoint] = useState<string | null>(null)
   const [bandHover, setBandHover] = useState<BandHover | null>(null)
+  const [pointHover, setPointHover] = useState<{ point: PlotPoint; place: HoverPlace } | null>(null)
+
+  /** Recharts passes the hovered point (its fields spread, the datum under payload) and the mouse event. */
+  const hoverPoint = (point: unknown, event: unknown) => {
+    const datum = ((point as { payload?: PlotPoint })?.payload ?? point) as PlotPoint | undefined
+    const box = chartRef.current?.getBoundingClientRect()
+    const mouse = event as { clientX?: number; clientY?: number } | undefined
+    if (!datum?.kind || !box || typeof mouse?.clientX !== 'number' || typeof mouse.clientY !== 'number') return
+    setPointHover({ point: datum, place: hoverPlace({ clientX: mouse.clientX, clientY: mouse.clientY }, box) })
+    setHoveredPoint(datum.kind === 'dot' ? datum.key : null)
+  }
+  const clearPointHover = () => {
+    setPointHover(null)
+    setHoveredPoint(null)
+  }
   const [view, setView] = useState<ChartView>('normal')
   const maximised = view === 'maximised'
   const chartRef = useRef<HTMLDivElement>(null)
 
   useEscapeToRestore(view, () => setView('normal'))
 
-  const result = useMemo(() => timeInState(data, PS), [data])
+  const result = useMemo(() => {
+    const all = timeInState(data, PS)
+    const hidden = new Set(hiddenStates ?? [])
+    return { ...all, columns: all.columns.filter(column => !hidden.has(normaliseHeader(column.label))) }
+  }, [data, hiddenStates])
   const labels = result.columns.map(column => column.label)
   const dots = useMemo(() => dotPoints(result.columns), [result])
   const marks = useMemo(() => result.columns
@@ -274,15 +319,16 @@ export default function TimeInStateAnalysis({ data }: { data: CsvRow[] }) {
         {bandHover && (
           <div
             className="pointer-events-none absolute z-10 bg-white p-3 border-2 border-gray-300 rounded shadow-lg text-sm"
-            style={{
-              left: bandHover.x + (bandHover.flipX ? -16 : 16),
-              top: bandHover.y + (bandHover.flipY ? -16 : 16),
-              transform: `translate(${bandHover.flipX ? '-100%' : '0'}, ${bandHover.flipY ? '-100%' : '0'})`,
-            }}
+            style={placeStyle(bandHover)}
           >
             <p className="font-bold text-gray-900">{bandHover.reading.title}</p>
             <p className="text-gray-700">{bandHover.reading.range} in {bandHover.reading.column}</p>
             <p className="text-xs text-gray-500 mt-1">{bandHover.reading.share}</p>
+          </div>
+        )}
+        {pointHover && !bandHover && (
+          <div className="pointer-events-none absolute z-10" style={placeStyle(pointHover.place)}>
+            <PlotTooltip point={pointHover.point} />
           </div>
         )}
         {isMounted && hasData ? (
@@ -309,7 +355,6 @@ export default function TimeInStateAnalysis({ data }: { data: CsvRow[] }) {
                 label={{ value: 'Days in state', angle: -90, position: 'insideLeft', style: { textAnchor: 'middle', fill: SHEET_INK.inkSoft } }}
                 tick={{ fill: SHEET_INK.inkSoft }}
               />
-              <Tooltip content={<PlotTooltip />} cursor={false} />
               {/* A heat strip per state, cell edges at that state's own percentiles. A sheet-coloured stroke parts the cells. */}
               {result.columns.filter(column => column.entries.length > 0).flatMap(column => {
                 const top = Math.max(...column.entries.map(entry => entry.days))
@@ -328,15 +373,7 @@ export default function TimeInStateAnalysis({ data }: { data: CsvRow[] }) {
                       {...(props as object)}
                       onHover={event => {
                         const box = chartRef.current?.getBoundingClientRect()
-                        setBandHover(event && box
-                          ? {
-                              reading: bandReading(band, column, top),
-                              x: event.clientX - box.left,
-                              y: event.clientY - box.top,
-                              flipX: event.clientX - box.left > box.width / 2,
-                              flipY: event.clientY - box.top > box.height / 2,
-                            }
-                          : null)
+                        setBandHover(event && box ? { reading: bandReading(band, column, top), ...hoverPlace(event, box) } : null)
                       }}
                     />
                   )}
@@ -350,8 +387,9 @@ export default function TimeInStateAnalysis({ data }: { data: CsvRow[] }) {
                 dataKey="days"
                 shape={(props: unknown) => <PlotShape {...(props as object)} activeKey={hoveredPoint} />}
                 isAnimationActive={false}
-                onMouseEnter={(point: unknown) => setHoveredPoint((point as DotPoint)?.key ?? null)}
-                onMouseLeave={() => setHoveredPoint(null)}
+                onMouseEnter={(point: unknown, _index: number, event: unknown) => hoverPoint(point, event)}
+                onMouseMove={(point: unknown, _index: number, event: unknown) => hoverPoint(point, event)}
+                onMouseLeave={clearPointHover}
               />
               <Scatter
                 name="Percentiles"
@@ -359,6 +397,9 @@ export default function TimeInStateAnalysis({ data }: { data: CsvRow[] }) {
                 dataKey="days"
                 shape={(props: unknown) => <PlotShape {...(props as object)} />}
                 isAnimationActive={false}
+                onMouseEnter={(point: unknown, _index: number, event: unknown) => hoverPoint(point, event)}
+                onMouseMove={(point: unknown, _index: number, event: unknown) => hoverPoint(point, event)}
+                onMouseLeave={clearPointHover}
               />
             </ScatterChart>
           </ResponsiveContainer>
