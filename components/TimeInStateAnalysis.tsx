@@ -212,18 +212,70 @@ function PlotTooltip({ point }: { point: PlotPoint }) {
   )
 }
 
-function summary(columns: TimeColumn[], itemCount: number): string {
+/**
+ * How many times the median the 85th percentile is, or null when the median is
+ * zero. The median is no forecast; it is here to show the shape of the tail.
+ * A big ratio is a state most items pass through quickly while a few get stuck;
+ * a ratio near 1 is a state that is uniformly slow or fast.
+ */
+function tailRatio(column: TimeColumn): number | null {
+  const median = column.percentiles[0.5]
+  return median > 0 ? column.percentiles[0.85] / median : null
+}
+
+/** A state needs this many items before it is worth calling out, by its tail or as the slowest. */
+const MIN_ITEMS_FOR_TAIL = 5
+
+/**
+ * The state items stay in longest: the highest 85th percentile among states
+ * with enough items to trust it. One item that sat for a year is an anecdote,
+ * not the state's behaviour.
+ */
+function slowestState(columns: TimeColumn[], unflagged: ReadonlySet<string>): TimeColumn | undefined {
+  return columns
+    .filter(column => column.entries.length >= MIN_ITEMS_FOR_TAIL && !unflagged.has(normaliseHeader(column.label)))
+    .sort((a, b) => b.percentiles[0.85] - a.percentiles[0.85])[0]
+}
+
+/** Below this ratio no state is called out as stuck-prone. */
+const NOTABLE_TAIL = 2
+
+function summary(columns: TimeColumn[], itemCount: number, unflagged: ReadonlySet<string>, unflaggedLabels: string[]): string {
   const states = columns.filter(column => column.entries.length > 0)
-  const longest = [...states].sort((a, b) => b.percentiles[0.85] - a.percentiles[0.85])[0]
+  const slowest = slowestState(states, unflagged)
   const parts = [`${itemCount} finished ${itemCount === 1 ? 'item' : 'items'}.`]
-  if (longest) {
-    parts.push(`The longest tail is ${longest.label}: 85% of items spent ${longest.percentiles[0.85].toFixed(1)} days or less there.`)
+  if (slowest) {
+    parts.push(`The slowest state is ${slowest.label}: 85% of items spent ${slowest.percentiles[0.85].toFixed(1)} days or less there, the longest of any state with ${MIN_ITEMS_FOR_TAIL} or more items${unflaggedLabels.length > 0 ? `, not counting ${unflaggedLabels.join(', ')}` : ''}.`)
+  }
+  const uneven = states
+    .filter(column => column.entries.length >= MIN_ITEMS_FOR_TAIL)
+    .map(column => ({ column, ratio: tailRatio(column) }))
+    .filter((entry): entry is { column: TimeColumn; ratio: number } => entry.ratio !== null && entry.ratio >= NOTABLE_TAIL)
+    .sort((a, b) => b.ratio - a.ratio)[0]
+  if (uneven) {
+    const { column, ratio } = uneven
+    parts.push(`The biggest tail is ${column.label}: its 85th percentile is ${ratio.toFixed(1)}× its median (${column.percentiles[0.85].toFixed(1)} against ${column.percentiles[0.5].toFixed(1)} days), so most items pass through quickly but a few get stuck there.`)
   }
   return parts.join(' ')
 }
 
-/** hiddenStates: state keys (normalised names) left off the chart. */
-export default function TimeInStateAnalysis({ data, hiddenStates }: { data: CsvRow[]; hiddenStates?: readonly string[] }) {
+function readingNote(column: TimeColumn): string {
+  // A tail over a handful of items is noise, so it is shown only where the Reading would call it out.
+  const ratio = column.entries.length >= MIN_ITEMS_FOR_TAIL ? tailRatio(column) : null
+  const tail = ratio === null ? '' : ` (tail ×${ratio.toFixed(1)})`
+  return `85th · median ${column.percentiles[0.5].toFixed(1)} d${tail} · ${column.entries.length} ${column.entries.length === 1 ? 'item' : 'items'}`
+}
+
+interface TimeInStateAnalysisProps {
+  data: CsvRow[]
+  /** State keys (normalised names) left off the chart. */
+  hiddenStates?: readonly string[]
+  /** State keys never flagged as the slowest, such as the state where the work itself happens. */
+  unflaggedStates?: readonly string[]
+  onUnflaggedStatesChange?: (keys: string[]) => void
+}
+
+export default function TimeInStateAnalysis({ data, hiddenStates, unflaggedStates = [], onUnflaggedStatesChange }: TimeInStateAnalysisProps) {
   const isMounted = useIsClient()
   const [hidden, setHidden] = useState<ReadonlySet<number>>(() => new Set())
   const [hoveredPoint, setHoveredPoint] = useState<string | null>(null)
@@ -255,6 +307,9 @@ export default function TimeInStateAnalysis({ data, hiddenStates }: { data: CsvR
     return { ...all, columns: all.columns.filter(column => !hidden.has(normaliseHeader(column.label))) }
   }, [data, hiddenStates])
   const labels = result.columns.map(column => column.label)
+  const unflagged = useMemo(() => new Set(unflaggedStates), [unflaggedStates])
+  const unflaggedLabels = result.columns.filter(column => unflagged.has(normaliseHeader(column.label))).map(column => column.label)
+  const slowest = useMemo(() => slowestState(result.columns, unflagged), [result, unflagged])
   const dots = useMemo(() => dotPoints(result.columns), [result])
   const marks = useMemo(() => result.columns
     .filter(column => column.entries.length > 0)
@@ -418,17 +473,40 @@ export default function TimeInStateAnalysis({ data, hiddenStates }: { data: CsvR
                 key={column.label}
                 label={column.label}
                 value={column.entries.length > 0 ? `${column.percentiles[0.85].toFixed(1)} d` : '—'}
-                note={`85th · median ${column.percentiles[0.5].toFixed(1)} d · ${column.entries.length} items`}
+                note={readingNote(column)}
+                ink={column === slowest ? 'text-red-700' : undefined}
+                flag={column === slowest ? 'Slowest' : undefined}
+                action={column === slowest && onUnflaggedStatesChange ? (
+                  <button
+                    type="button"
+                    onClick={() => onUnflaggedStatesChange([...unflaggedStates, normaliseHeader(column.label)])}
+                    className="text-blue-600 underline hover:text-blue-800"
+                  >
+                    Don&apos;t flag this state
+                  </button>
+                ) : undefined}
               />
             ))}
           </dl>
+          {unflaggedLabels.length > 0 && onUnflaggedStatesChange && (
+            <p className="mt-2 text-xs text-gray-500">
+              Never flagged as slowest: {unflaggedLabels.join(', ')}.{' '}
+              <button
+                type="button"
+                onClick={() => onUnflaggedStatesChange([])}
+                className="text-blue-600 underline hover:text-blue-800"
+              >
+                Flag every state again
+              </button>
+            </p>
+          )}
           <div className="mt-4 border-t border-gray-300 pt-3 text-sm text-gray-700">
             <span className="sheet-figure mr-2 text-xs uppercase tracking-[0.12em] text-gray-400">Reading</span>
-            <p className="mt-1">{summary(result.columns, result.itemCount)}</p>
+            <p className="mt-1">{summary(result.columns, result.itemCount, unflagged, unflaggedLabels)}</p>
           </div>
           <div className="mt-6 text-sm text-gray-600 space-y-2">
             <p>
-              <strong>Reading it:</strong> each dot is the days finished items spent in one state; a bigger dot is several items with the same count. Behind each column is a heat map of that state&apos;s own percentiles: green below the 75th, amber from the 75th to the 95th, red past the 95th. A tall red cell is a state with a long tail. An item with a blank cell for a state is left out of that column only.
+              <strong>Reading it:</strong> each dot is the days finished items spent in one state; a bigger dot is several items with the same count. Behind each column is a heat map of that state&apos;s own percentiles: green below the 75th, amber from the 75th to the 95th, red past the 95th. A tall red cell is a state with a long tail. Under each reading, the tail figure is the 85th percentile divided by the median: near 1, the state is uniformly quick or slow; well above 1, most items pass through quickly and a few get stuck. The median is there for that comparison, not as a forecast. An item with a blank cell for a state is left out of that column only.
             </p>
           </div>
         </>

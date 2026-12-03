@@ -14,10 +14,10 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
           Recently added:
         </p>
         <ul className="list-disc list-inside mt-2 text-gray-700">
-           <li>Time Spent in State: days finished items spent in each workflow state, from <code>_days</code> columns or a status transition log, with a percentile heat map per state</li>
-           <li>Cycle Time Histogram: how many items took each number of days, with percentile lines</li>
-           <li>Throughput by Item Type: completions per day, week or fortnight stacked by type, as counts or shares</li>
-           <li>Monte Carlo forecasts can start from a chosen date, in both How Many and When modes</li>
+           <li>Transition logs: upload one row per status change (<code>item_id</code>, <code>transition_date</code>, <code>from_state</code>, <code>to_state</code>), or a Jira status-change export as it is. Work starts at the first move to In Progress and ends at the final move to Done</li>
+           <li>Workflow states panel: merge states by giving them the same name, and untick states to leave them out of the state charts</li>
+           <li>Aging Work In Progress by workflow state: one column per state, in workflow order</li>
+           <li>Time Spent in State from transitions: every visit to a state counted, with a tail figure per state and the slowest state flagged</li>
          </ul>
          <p className="mt-4 text-center text-gray-700 leading-relaxed">
           More features coming soon!

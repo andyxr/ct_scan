@@ -93,6 +93,8 @@ export default function Home() {
   const [stateMerges, setStateMerges] = useState<StateMerges>({})
   /** State keys left out of the state charts. */
   const [hiddenStates, setHiddenStates] = useState<string[]>([])
+  /** State keys Time Spent in State never flags as the slowest. */
+  const [unflaggedStates, setUnflaggedStates] = useState<string[]>([])
   const [selectedAction, setSelectedAction] = useState<AnalysisAction>(null)
   /** Empty means All. */
   const [itemTypeSelection, setItemTypeSelection] = useState<string[]>([])
@@ -145,6 +147,7 @@ export default function Home() {
     upload: CsvRow[]
     stateMerges: StateMerges
     hiddenStates: string[]
+    unflaggedStates: string[]
     selectedAction: AnalysisAction
     itemTypeSelection: string[]
     dateRange: DateRange
@@ -167,6 +170,7 @@ export default function Home() {
     setUpload(data)
     setStateMerges({})
     setHiddenStates([])
+    setUnflaggedStates([])
     setSelectedAction(null)
     setItemTypeSelection([])
     setDateRange(OPEN_DATE_RANGE)
@@ -182,6 +186,7 @@ export default function Home() {
     setUpload([])
     setStateMerges({})
     setHiddenStates([])
+    setUnflaggedStates([])
     setSelectedAction(null)
     setItemTypeSelection([])
     setDateRange(OPEN_DATE_RANGE)
@@ -213,7 +218,7 @@ export default function Home() {
   const startTour = () => {
     markTourOffered()
     if (tourStep !== null) return
-    beforeTour.current = { upload, stateMerges, hiddenStates, selectedAction, itemTypeSelection, dateRange, colourOverrides, batchCloseChoice }
+    beforeTour.current = { upload, stateMerges, hiddenStates, unflaggedStates, selectedAction, itemTypeSelection, dateRange, colourOverrides, batchCloseChoice }
     goToTourStep(0)
   }
 
@@ -224,6 +229,7 @@ export default function Home() {
     setUpload(before.upload)
     setStateMerges(before.stateMerges)
     setHiddenStates(before.hiddenStates)
+    setUnflaggedStates(before.unflaggedStates)
     setSelectedAction(before.selectedAction)
     setItemTypeSelection(before.itemTypeSelection)
     setDateRange(before.dateRange)
@@ -371,7 +377,12 @@ export default function Home() {
           )}
 
           {selectedAction === 'time-in-state' && (
-            <TimeInStateAnalysis data={filteredData} hiddenStates={hiddenStates} />
+            <TimeInStateAnalysis
+              data={filteredData}
+              hiddenStates={hiddenStates}
+              unflaggedStates={unflaggedStates}
+              onUnflaggedStatesChange={setUnflaggedStates}
+            />
           )}
 
           {selectedAction === 'process-behaviour' && (
