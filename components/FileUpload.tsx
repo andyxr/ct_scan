@@ -4,7 +4,8 @@ import { useState, useCallback } from 'react'
 import Papa from 'papaparse'
 import { FileSpreadsheet, BarChart3, Sparkles } from 'lucide-react'
 import { DEMO_DATA } from '@/lib/demoData'
-import { validationError, type CsvRow } from '@/lib/csv'
+import { type CsvRow } from '@/lib/csv'
+import { uploadError } from '@/lib/transitions'
 
 /** Example files, shown as tables. The first row is the header; '' is a blank cell. */
 const DATES_EXAMPLE = [
@@ -12,6 +13,13 @@ const DATES_EXAMPLE = [
   ['Story', '15/03/2025', '5', 'DF-73', '01/03/2025'],
   ['Bug', '11/03/2025', '3', 'DF-74', '04/03/2025'],
   ['Task', '', '2', 'DF-75', '10/03/2025'],
+]
+
+const TRANSITIONS_EXAMPLE = [
+  ['item_id', 'item_type', 'transition_date', 'from_state', 'to_state', 'estimate'],
+  ['DF-73', 'Story', '15/03/2025 16:10', 'Review', 'Done', '5'],
+  ['DF-73', 'Story', '12/03/2025 09:30', 'In Progress', 'Review', '5'],
+  ['DF-73', 'Story', '01/03/2025 10:00', 'To Do', 'In Progress', '5'],
 ]
 
 const STATES_EXAMPLE = [
@@ -37,8 +45,8 @@ function ExampleCsv({ caption, rows }: { caption: string; rows: string[][] }) {
           </tr>
         </thead>
         <tbody className="bg-gray-50">
-          {body.map((row) => (
-            <tr key={row[header.indexOf('item_id')]}>
+          {body.map((row, index) => (
+            <tr key={index}>
               {row.map((cell, i) => (
                 <td key={header[i]} className="whitespace-nowrap border border-gray-200 px-2 py-1">
                   {cell || <span className="text-gray-400">blank</span>}
@@ -79,7 +87,7 @@ export default function FileUpload({ onUpload }: FileUploadProps) {
           return
         }
 
-        const problem = validationError(result.data)
+        const problem = uploadError(result.data)
         if (problem) {
           setError(problem)
           return
@@ -166,6 +174,22 @@ export default function FileUpload({ onUpload }: FileUploadProps) {
               correlation analysis, and an item type lets you filter every chart
               by one or more types.
             </p>
+            <div className="mt-3">
+              <ExampleCsv caption="One row per status change" rows={TRANSITIONS_EXAMPLE} />
+            </div>
+            <p className="text-sm text-gray-600 mt-2">
+              Or upload a transition log: one row per status change, in any
+              order. Required: <code>item_id</code>,{' '}
+              <code>transition_date</code> (<code>DD/MM/YYYY HH:MM</code> or
+              ISO), <code>from_state</code> and <code>to_state</code>.
+              Optional: <code>item_type</code> and <code>estimate</code>. A
+              Jira status-change export works as it is: <code>Key</code>,{' '}
+              <code>Issue Type</code> and the <code>Status Transition</code>{' '}
+              date, from and to columns are recognised. Work starts at the first move to In Progress and ends
+              at the final move to Done (or Won&apos;t Do or Abandoned); an item
+              not yet done is in progress. Days in every state come for free,
+              and states can be merged once the file is loaded.
+            </p>
             <p className="text-sm text-gray-600 mt-2">
               To see time spent per state, add a column of whole days for each state, headed <code>&lt;state&gt;_days</code>, such as <code>in_progress_days</code> and <code>in_review_days</code>. Time Spent in State charts them for finished items.
             </p>
@@ -238,7 +262,7 @@ export default function FileUpload({ onUpload }: FileUploadProps) {
         type="button"
         data-tour="demo-data"
         onClick={() => {
-          const problem = validationError(DEMO_DATA)
+          const problem = uploadError(DEMO_DATA)
           setError(problem)
           if (!problem) onUpload(DEMO_DATA)
         }}

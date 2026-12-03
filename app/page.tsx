@@ -26,6 +26,8 @@ import ThemeSelect from '@/components/ThemeSelect'
 import SplashScreen from '@/components/SplashScreen'
 import GuidedTour, { TourOffer } from '@/components/GuidedTour'
 import { DEMO_DATA } from '@/lib/demoData'
+import { detectTransitionColumns, mergedStates, readTransitionLog, toItemRows, type StateMerges } from '@/lib/transitions'
+import StateMergeControl from '@/components/StateMergeControl'
 import { scanBatchCloses } from '@/lib/batchCloses'
 import BatchCloseModal from '@/components/BatchCloseModal'
 import { TOUR_OFFERED_KEY, TOUR_STEPS, type TourScene } from '@/lib/tour'
@@ -86,7 +88,9 @@ export type AnalysisAction = AnalysisId | null
 type BatchCloseChoice = 'undecided' | 'discount' | 'keep'
 
 export default function Home() {
-  const [csvData, setCsvData] = useState<CsvRow[]>([])
+  /** The file as uploaded: one row per item, or one row per status transition. */
+  const [upload, setUpload] = useState<CsvRow[]>([])
+  const [stateMerges, setStateMerges] = useState<StateMerges>({})
   const [selectedAction, setSelectedAction] = useState<AnalysisAction>(null)
   /** Empty means All. */
   const [itemTypeSelection, setItemTypeSelection] = useState<string[]>([])
@@ -95,6 +99,19 @@ export default function Home() {
   const [colourOverrides, setColourOverrides] = useState<Record<string, string>>({})
   const [batchCloseChoice, setBatchCloseChoice] = useState<BatchCloseChoice>('undecided')
 
+  // A transition log is folded into one row per item, so every analysis reads one shape.
+  const transitionLog = useMemo(() => {
+    const transitionColumns = detectTransitionColumns(upload)
+    return transitionColumns ? readTransitionLog(upload, transitionColumns) : null
+  }, [upload])
+  const csvData = useMemo(
+    () => (transitionLog ? toItemRows(transitionLog, stateMerges) : upload),
+    [transitionLog, stateMerges, upload]
+  )
+  const workflowStates = useMemo(
+    () => (transitionLog ? mergedStates(transitionLog, stateMerges) : undefined),
+    [transitionLog, stateMerges]
+  )
   const columns = useMemo(() => detectColumns(csvData), [csvData])
   // Unfiltered: a batch close is a fact about the file, and filtering must not move the limit.
   const batchCloses = useMemo(() => scanBatchCloses(csvData), [csvData])
@@ -123,7 +140,8 @@ export default function Home() {
   const [tourOffered, setTourOffered] = useState(false)
   /** What the user had open when the tour started, put back when it ends. */
   const beforeTour = useRef<{
-    csvData: CsvRow[]
+    upload: CsvRow[]
+    stateMerges: StateMerges
     selectedAction: AnalysisAction
     itemTypeSelection: string[]
     dateRange: DateRange
@@ -143,7 +161,8 @@ export default function Home() {
   }, [])
 
   const handleFileUpload = (data: CsvRow[]) => {
-    setCsvData(data)
+    setUpload(data)
+    setStateMerges({})
     setSelectedAction(null)
     setItemTypeSelection([])
     setDateRange(OPEN_DATE_RANGE)
@@ -156,7 +175,8 @@ export default function Home() {
   }
 
   const handleReset = () => {
-    setCsvData([])
+    setUpload([])
+    setStateMerges({})
     setSelectedAction(null)
     setItemTypeSelection([])
     setDateRange(OPEN_DATE_RANGE)
@@ -176,7 +196,7 @@ export default function Home() {
   const showTourScene = (scene: TourScene) => {
     if (scene.screen === 'upload') return handleReset()
     // Reloading demo data only when it is not already open keeps a filter the user tried mid-tour.
-    if (csvData !== DEMO_DATA) handleFileUpload(DEMO_DATA)
+    if (upload !== DEMO_DATA) handleFileUpload(DEMO_DATA)
     setSelectedAction(scene.screen === 'analysis' ? scene.id : null)
   }
 
@@ -188,7 +208,7 @@ export default function Home() {
   const startTour = () => {
     markTourOffered()
     if (tourStep !== null) return
-    beforeTour.current = { csvData, selectedAction, itemTypeSelection, dateRange, colourOverrides, batchCloseChoice }
+    beforeTour.current = { upload, stateMerges, selectedAction, itemTypeSelection, dateRange, colourOverrides, batchCloseChoice }
     goToTourStep(0)
   }
 
@@ -196,7 +216,8 @@ export default function Home() {
     setTourStep(null)
     const before = beforeTour.current
     if (!before) return
-    setCsvData(before.csvData)
+    setUpload(before.upload)
+    setStateMerges(before.stateMerges)
     setSelectedAction(before.selectedAction)
     setItemTypeSelection(before.itemTypeSelection)
     setDateRange(before.dateRange)
@@ -308,6 +329,10 @@ export default function Home() {
             totalCount={csvData.length}
           />
 
+          {transitionLog && (
+            <StateMergeControl log={transitionLog} value={stateMerges} onChange={setStateMerges} />
+          )}
+
           <div data-tour="analysis-panel">
           {selectedAction === 'cycle-time' && (
             <CycleTimeAnalysis
@@ -325,6 +350,7 @@ export default function Home() {
           {selectedAction === 'aging-wip' && (
             <AgingWipAnalysis
               data={filteredData}
+              stateOrder={workflowStates}
               typeColours={typeColours}
               onTypeColourChange={(type, colour) => setColourOverrides(prev => ({ ...prev, [type]: colour }))}
               onResetTypeColours={() => setColourOverrides({})}

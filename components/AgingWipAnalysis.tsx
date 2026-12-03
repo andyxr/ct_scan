@@ -7,12 +7,15 @@ import { agingBands, agingItems, olderThan, type AgingBands, type AgingItem } fr
 import { SHEET_INK } from '@/lib/colours'
 import { DEFAULT_SLE_DAYS } from '@/lib/sle'
 import TypeColourControl from './TypeColourControl'
+import WrappedTick from './WrappedTick'
 import ExportPngButton from './ExportPngButton'
 import ChartViewToggle, { ChartView, useEscapeToRestore } from './ChartViewToggle'
 import { useIsClient } from './useIsClient'
 
 interface AgingWipAnalysisProps {
   data: CsvRow[]
+  /** Workflow states in order, for files that know them. Columns follow it; states it lacks come first. */
+  stateOrder?: string[]
   /** Colour per item type, keyed by the file's full type list. Absent for files with no item_type column. */
   typeColours?: Record<string, string>
   onTypeColourChange?: (type: string, colour: string) => void
@@ -30,6 +33,11 @@ interface PlotPoint {
 
 /** Column label for a file with no item_type column, in place of the (Untyped) sentinel. */
 const SINGLE_COLUMN = 'Work in progress'
+
+/** Column for an open item whose file gives no state. */
+const NO_STATE = '(No state)'
+
+type GroupBy = 'state' | 'type'
 
 const CHART_MARGIN = { top: 20, right: 136, bottom: 20, left: 60 }
 
@@ -89,10 +97,10 @@ function radiusForCount(count: number): number {
   return 6 + 3 * Math.sqrt(count)
 }
 
-function groupPlotPoints(items: AgingItem[], columnOf: (type: string) => string, typeColours?: Record<string, string>): PlotPoint[] {
+function groupPlotPoints(items: AgingItem[], columnOf: (item: AgingItem) => string, typeColours?: Record<string, string>): PlotPoint[] {
   const groups = new Map<string, AgingItem[]>()
   for (const item of items) {
-    const key = `${item.itemType}|${item.ageDays}`
+    const key = `${columnOf(item)}|${item.itemType}|${item.ageDays}`
     const bucket = groups.get(key)
     if (bucket) bucket.push(item)
     else groups.set(key, [item])
@@ -102,8 +110,8 @@ function groupPlotPoints(items: AgingItem[], columnOf: (type: string) => string,
     .map(bucket => {
       const first = bucket[0]
       return {
-        key: `${first.itemType}-${first.ageDays}`,
-        column: columnOf(first.itemType),
+        key: `${columnOf(first)}-${first.itemType}-${first.ageDays}`,
+        column: columnOf(first),
         ageDays: first.ageDays,
         items: bucket,
         fill: typeColours?.[first.itemType] ?? DEFAULT_POINT_COLOUR,
@@ -145,6 +153,9 @@ function AgingTooltip({
         <p key={item.id} className="font-bold text-blue-600">{item.id}</p>
       ))}
       <p className="font-semibold text-lg text-gray-900 mt-1">{point.ageDays} days old</p>
+      {point.items[0].currentState && (
+        <p className="text-sm text-gray-700">Now in {point.items[0].currentState}</p>
+      )}
       <p className="text-xs text-gray-500 mt-1">Started: {formatDate(point.items[0].startDate)}</p>
     </div>
   )
@@ -185,6 +196,7 @@ function sleSummary(items: AgingItem[], sleDays: number): string {
 
 export default function AgingWipAnalysis({
   data,
+  stateOrder,
   typeColours,
   onTypeColourChange,
   onResetTypeColours,
@@ -194,31 +206,49 @@ export default function AgingWipAnalysis({
   const [showSle, setShowSle] = useState(false)
   const [sleDays, setSleDays] = useState(DEFAULT_SLE_DAYS)
   const [hoveredPoint, setHoveredPoint] = useState<string | null>(null)
+  const [groupChoice, setGroupChoice] = useState<GroupBy>('state')
   const [view, setView] = useState<ChartView>('normal')
   const maximised = view === 'maximised'
   const chartRef = useRef<HTMLDivElement>(null)
 
   useEscapeToRestore(view, () => setView('normal'))
 
-  const { items, bands, completedCount, columns, plotPoints } = useMemo(() => {
+  const { items, bands, completedCount, columns, plotPoints, hasStates } = useMemo(() => {
     const columnMap = detectColumns(data)
     const completed = toWorkItems(data, columnMap)
     const items = agingItems(toInProgressItems(data, columnMap), asOf)
-    // One column per type with open work, in the file's type order so columns
-    // do not shuffle as the filter changes. A file with no types gets one column.
     const typeOrder = Object.keys(typeColours ?? {})
     const typed = typeOrder.length > 0 && Boolean(columnMap.itemType)
-    const open = new Set(items.map(item => item.itemType))
-    const columns = typed ? typeOrder.filter(type => open.has(type)) : [SINGLE_COLUMN]
-    const columnOf = (type: string) => (typed ? type : SINGLE_COLUMN)
+    const hasStates = items.some(item => item.currentState)
+    let columns: string[]
+    let columnOf: (item: AgingItem) => string
+    if (hasStates && groupChoice === 'state') {
+      // One column per state with open work, in workflow order: the board, left to right.
+      const stateOf = (item: AgingItem) => item.currentState ?? NO_STATE
+      const order = stateOrder ?? []
+      const open = [...new Set(items.map(stateOf))]
+      const known = order.filter(state => open.includes(state))
+      columns = [...open.filter(state => !order.includes(state)).sort(), ...known]
+      columnOf = stateOf
+    } else {
+      // One column per type with open work, in the file's type order so columns
+      // do not shuffle as the filter changes. A file with no types gets one column.
+      const open = new Set(items.map(item => item.itemType))
+      columns = typed ? typeOrder.filter(type => open.has(type)) : [SINGLE_COLUMN]
+      columnOf = item => (typed ? item.itemType : SINGLE_COLUMN)
+    }
     return {
       items,
       bands: agingBands(completed),
       completedCount: completed.length,
       columns,
-      plotPoints: groupPlotPoints(items, columnOf, typed ? typeColours : undefined),
+      // Recharts orders categories by first appearance, so points go column by column.
+      // The sort is stable, so small groups still draw over big ones within a column.
+      plotPoints: groupPlotPoints(items, columnOf, typed ? typeColours : undefined)
+        .sort((a, b) => columns.indexOf(a.column) - columns.indexOf(b.column)),
+      hasStates,
     }
-  }, [data, asOf, typeColours])
+  }, [data, asOf, typeColours, stateOrder, groupChoice])
 
   const yMax = useMemo(() => {
     const oldest = items[0]?.ageDays ?? 0
@@ -268,6 +298,19 @@ export default function AgingWipAnalysis({
             </button>
           )}
         </label>
+        {hasStates && (
+          <label className="flex items-center gap-2 mb-4 text-sm text-gray-700">
+            <span>Columns</span>
+            <select
+              value={groupChoice}
+              onChange={e => setGroupChoice(e.target.value as GroupBy)}
+              className="px-2 py-1 border border-gray-300 rounded bg-white"
+            >
+              <option value="state">Workflow state</option>
+              <option value="type">Item type</option>
+            </select>
+          </label>
+        )}
         <label className="flex items-center gap-2 mb-4 text-sm text-gray-700 cursor-pointer">
           <input
             type="checkbox"
@@ -315,7 +358,8 @@ export default function AgingWipAnalysis({
                 domain={columns}
                 ticks={columns}
                 interval={0}
-                tick={{ fontSize: 12, fill: SHEET_INK.inkSoft }}
+                tick={WrappedTick}
+                height={48}
               />
               <YAxis
                 dataKey="ageDays"

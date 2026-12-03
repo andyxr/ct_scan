@@ -34,6 +34,7 @@ export interface ColumnMap {
   cycleTime?: string
   estimate?: string
   itemType?: string
+  currentState?: string
 }
 
 type ColumnKey = keyof ColumnMap
@@ -51,6 +52,7 @@ export const COLUMN_ALIASES: Record<ColumnKey, readonly string[]> = {
   cycleTime: ['cycletime', 'cycletimedays', 'elapsed', 'elapseddays', 'duration'],
   estimate: ['estimate', 'estimated', 'storypoints', 'storypoint', 'points', 'effort', 'estimatepoints'],
   itemType: ['itemtype', 'type', 'issuetype', 'worktype', 'kind'],
+  currentState: ['currentstate', 'currentstatus', 'state', 'status'],
 }
 
 const COLUMN_KEYS = Object.keys(COLUMN_ALIASES) as ColumnKey[]
@@ -63,6 +65,7 @@ export const CANONICAL_HEADER: Record<ColumnKey, string> = {
   cycleTime: 'cycle_time',
   estimate: 'estimate',
   itemType: 'item_type',
+  currentState: 'current_state',
 }
 
 const REQUIRED_KEYS: readonly ColumnKey[] = ['id', 'startDate', 'endDate']
@@ -331,6 +334,8 @@ interface ItemBase {
   startDate: number
   /** Always set: UNTYPED_ITEM_TYPE when the cell is blank or the file has no item_type column. */
   itemType: string
+  /** Workflow state the item is in now, when the file says. */
+  currentState?: string
 }
 
 export interface CompletedItem extends ItemBase {
@@ -395,6 +400,8 @@ export function toFlowItems(data: CsvRow[], columns: ColumnMap): FlowItem[] {
         startDate: startDate.getTime(),
         itemType: (columns.itemType && itemTypeOf(row, columns.itemType)) || UNTYPED_ITEM_TYPE,
       }
+      const state = columns.currentState ? String(row[columns.currentState] ?? '').trim() : ''
+      if (state) base.currentState = state
 
       if (isBlank(row[columns.endDate!])) return { ...base, status: 'in-progress' }
 

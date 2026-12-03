@@ -6,6 +6,7 @@ import { type CsvRow } from '@/lib/csv'
 import { PERCENTILE_LINES, SHEET_INK } from '@/lib/colours'
 import { timeInState, type StateEntry, type TimeColumn } from '@/lib/timeInState'
 import Reading from './Reading'
+import WrappedTick from './WrappedTick'
 import ExportPngButton from './ExportPngButton'
 import ChartViewToggle, { ChartView, useEscapeToRestore } from './ChartViewToggle'
 import { useIsClient } from './useIsClient'
@@ -295,7 +296,8 @@ export default function TimeInStateAnalysis({ data }: { data: CsvRow[] }) {
                 domain={labels}
                 ticks={labels}
                 interval={0}
-                tick={{ fontSize: 12, fill: SHEET_INK.inkSoft }}
+                tick={WrappedTick}
+                height={48}
               />
               <YAxis
                 dataKey="days"

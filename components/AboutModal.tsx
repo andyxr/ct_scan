@@ -14,7 +14,7 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
           Recently added:
         </p>
         <ul className="list-disc list-inside mt-2 text-gray-700">
-           <li>Time Spent in State: days finished items spent in each workflow state, from <code>_days</code> columns, with a percentile heat map per state</li>
+           <li>Time Spent in State: days finished items spent in each workflow state, from <code>_days</code> columns or a status transition log, with a percentile heat map per state</li>
            <li>Cycle Time Histogram: how many items took each number of days, with percentile lines</li>
            <li>Throughput by Item Type: completions per day, week or fortnight stacked by type, as counts or shares</li>
            <li>Monte Carlo forecasts can start from a chosen date, in both How Many and When modes</li>

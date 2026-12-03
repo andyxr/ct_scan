@@ -12,6 +12,8 @@ import { percentile, type InProgressItem, type WorkItem } from './csv'
 export interface AgingItem {
   id: string
   itemType: string
+  /** Workflow state it sits in now, when the file says. */
+  currentState?: string
   startDate: number
   /** Inclusive whole days from start to the as-of date. */
   ageDays: number
@@ -44,6 +46,7 @@ export function agingItems(items: readonly InProgressItem[], asOf: number): Agin
     .map(item => ({
       id: item.id,
       itemType: item.itemType,
+      currentState: item.currentState,
       startDate: item.startDate,
       ageDays: ageInDays(item.startDate, asOf),
     }))
