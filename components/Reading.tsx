@@ -45,7 +45,7 @@ export default function Reading({
           {note}
         </dd>
       )}
-      {action && <dd className="mt-1 text-xs">{action}</dd>}
+      {action && <dd className="mt-1 text-xs" data-export-skip>{action}</dd>}
     </div>
   )
 }

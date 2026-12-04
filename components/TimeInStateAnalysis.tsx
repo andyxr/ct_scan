@@ -307,6 +307,7 @@ export default function TimeInStateAnalysis({ data, hiddenStates, unflaggedState
   const [view, setView] = useState<ChartView>('normal')
   const maximised = view === 'maximised'
   const chartRef = useRef<HTMLDivElement>(null)
+  const readingsRef = useRef<HTMLDListElement>(null)
 
   useEscapeToRestore(view, () => setView('normal'))
 
@@ -370,7 +371,7 @@ export default function TimeInStateAnalysis({ data, hiddenStates, unflaggedState
         <h2 className="text-2xl font-bold tracking-[0.08em] text-gray-900">Time Spent in State</h2>
         <div className="flex items-center gap-2">
           {isMounted && hasData && (
-            <ExportPngButton targetRef={chartRef} filename="time-spent-in-state.png" />
+            <ExportPngButton targetRef={chartRef} appendRef={readingsRef} filename="time-spent-in-state.png" />
           )}
           <ChartViewToggle view={view} onChange={setView} />
         </div>
@@ -513,7 +514,7 @@ export default function TimeInStateAnalysis({ data, hiddenStates, unflaggedState
 
       {!maximised && hasData && (
         <>
-          <dl className="mt-6 grid grid-cols-2 border-l border-t border-gray-300 md:grid-cols-3">
+          <dl ref={readingsRef} className="mt-6 grid grid-cols-2 border-l border-t border-gray-300 md:grid-cols-3">
             {result.columns.map(column => (
               <Reading
                 key={column.label}

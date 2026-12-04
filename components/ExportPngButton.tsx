@@ -16,9 +16,11 @@ const LABELS: Record<Status, string> = {
 interface ExportPngButtonProps {
   targetRef: React.RefObject<HTMLDivElement | null>
   filename: string
+  /** A panel under the chart, such as its readings, painted into the PNG below it. */
+  appendRef?: React.RefObject<HTMLElement | null>
 }
 
-export default function ExportPngButton({ targetRef, filename }: ExportPngButtonProps) {
+export default function ExportPngButton({ targetRef, filename, appendRef }: ExportPngButtonProps) {
   const [status, setStatus] = useState<Status>('idle')
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -45,7 +47,7 @@ export default function ExportPngButton({ targetRef, filename }: ExportPngButton
       const surface = getComputedStyle(document.documentElement)
         .getPropertyValue('--sheet-stock-raised')
         .trim()
-      await exportSvgToPng(svg, filename, surface || SHEET_INK.stockRaised)
+      await exportSvgToPng(svg, filename, surface || SHEET_INK.stockRaised, appendRef?.current)
       setStatus('idle')
     } catch {
       setStatus('error')
