@@ -3,11 +3,12 @@
 import { useMemo, useRef, useState } from 'react'
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceArea, ReferenceLine } from 'recharts'
 import { UNTYPED_ITEM_TYPE, detectColumns, normaliseHeader, formatDate, toInProgressItems, toWorkItems, type CsvRow } from '@/lib/csv'
-import { MIN_PACE_ITEMS, agingBands, agingItems, bandIndex, cumulativeExitAges, olderThan, paceBands, type AgingBands, type AgingItem, type ExitAges } from '@/lib/aging'
+import { MIN_PACE_ITEMS, agingBands, agingItems, bandIndex, cumulativeExitAges, olderThan, paceBands, stayDays, type AgingBands, type AgingItem, type ExitAges } from '@/lib/aging'
 import { SHEET_INK } from '@/lib/colours'
 import { TRACE_PERCENTILES, finishedRows, itemTrace, rowStateDays } from '@/lib/itemTrace'
 import { timeInState } from '@/lib/timeInState'
 import ItemTracePanel, { TraceItemSelect } from './ItemTracePanel'
+import Reading from './Reading'
 import { DEFAULT_SLE_DAYS } from '@/lib/sle'
 import TypeColourControl from './TypeColourControl'
 import WrappedTick from './WrappedTick'
@@ -36,6 +37,8 @@ interface AgingWipAnalysisProps {
    * log transitions. Without it, ages are run up from the row's state columns.
    */
   exitAges?: ReadonlyMap<string, ExitAges>
+  /** When each open item entered the state it sits in now, for files that log transitions. */
+  enteredAt?: ReadonlyMap<string, number>
 }
 
 /** One mark on the chart. Several open items can share a type and an age. */
@@ -45,6 +48,8 @@ interface PlotPoint {
   ageDays: number
   items: AgingItem[]
   fill: string
+  /** Its items have sat in their current state past the stalled threshold. */
+  stalled: boolean
 }
 
 /** Column label for a file with no item_type column, in place of the (Untyped) sentinel. */
@@ -54,6 +59,9 @@ const SINGLE_COLUMN = 'Work in progress'
 const NO_STATE = '(No state)'
 
 type GroupBy = 'state' | 'type'
+
+/** Days in one state before an item counts as stalled, until the user sets their own. */
+const DEFAULT_STALLED_DAYS = 5
 
 /** Per state: each column read against the ages finished items left that state at. Process: one set of bands from cycle time. */
 type BandMode = 'state' | 'process'
@@ -116,10 +124,10 @@ function radiusForCount(count: number): number {
   return 6 + 3 * Math.sqrt(count)
 }
 
-function groupPlotPoints(items: AgingItem[], columnOf: (item: AgingItem) => string, typeColours?: Record<string, string>): PlotPoint[] {
+function groupPlotPoints(items: AgingItem[], columnOf: (item: AgingItem) => string, stalled: ReadonlySet<string>, typeColours?: Record<string, string>): PlotPoint[] {
   const groups = new Map<string, AgingItem[]>()
   for (const item of items) {
-    const key = `${columnOf(item)}|${item.itemType}|${item.ageDays}`
+    const key = `${columnOf(item)}|${item.itemType}|${item.ageDays}|${stalled.has(item.id)}`
     const bucket = groups.get(key)
     if (bucket) bucket.push(item)
     else groups.set(key, [item])
@@ -129,11 +137,12 @@ function groupPlotPoints(items: AgingItem[], columnOf: (item: AgingItem) => stri
     .map(bucket => {
       const first = bucket[0]
       return {
-        key: `${columnOf(first)}-${first.itemType}-${first.ageDays}`,
+        key: `${columnOf(first)}-${first.itemType}-${first.ageDays}-${stalled.has(first.id)}`,
         column: columnOf(first),
         ageDays: first.ageDays,
         items: bucket,
         fill: typeColours?.[first.itemType] ?? DEFAULT_POINT_COLOUR,
+        stalled: stalled.has(first.id),
       }
     })
     .sort((a, b) => a.items.length - b.items.length)
@@ -148,11 +157,29 @@ function AgingDot({ activeKey, traced, ...props }: { activeKey?: string | null; 
   if (typeof cx !== 'number' || typeof cy !== 'number' || !payload) return <g />
   // While an item is traced, its dot is ringed in ink and the rest stand back.
   const holdsTraced = traced ? payload.items.some(item => item.id === traced) : false
+  const r = radiusForCount(payload.items.length) + (holdsTraced ? 2 : 0)
+  // A stalled item is a square, so it stands out from its column without a new colour.
+  if (payload.stalled) {
+    return (
+      <rect
+        x={cx - r}
+        y={cy - r}
+        width={r * 2}
+        height={r * 2}
+        fill={payload.fill}
+        fillOpacity={traced && !holdsTraced ? 0.25 : undefined}
+        stroke={holdsTraced ? SHEET_INK.ink : SHEET_INK.red}
+        strokeWidth={holdsTraced ? 3 : 2}
+        className={`scatter-dot${activeKey === payload.key ? ' scatter-dot--active' : ''}`}
+        style={{ cursor: 'pointer' }}
+      />
+    )
+  }
   return (
     <circle
       cx={cx}
       cy={cy}
-      r={radiusForCount(payload.items.length) + (holdsTraced ? 2 : 0)}
+      r={r}
       fill={payload.fill}
       fillOpacity={traced && !holdsTraced ? 0.25 : undefined}
       stroke={holdsTraced ? SHEET_INK.ink : undefined}
@@ -172,9 +199,12 @@ function AgingTooltip({
   active,
   payload,
   pace,
+  stays,
 }: {
   active?: boolean
   payload?: ReadonlyArray<{ payload?: PlotPoint }>
+  /** Days each item has sat in its current state, by id. */
+  stays?: ReadonlyMap<string, number>
   /** Pace bands by state key, when the chart is showing them. */
   pace?: Record<string, AgingBands> | null
 }) {
@@ -189,7 +219,11 @@ function AgingTooltip({
       ))}
       <p className="font-semibold text-lg text-gray-900 mt-1">{point.ageDays} days old</p>
       {point.items[0].currentState && (
-        <p className="text-sm text-gray-700">Now in {point.items[0].currentState}</p>
+        <p className="text-sm text-gray-700">
+          Now in {point.items[0].currentState}
+          {stays?.has(point.items[0].id) && `, for ${stays.get(point.items[0].id)} ${stays.get(point.items[0].id) === 1 ? 'day' : 'days'}`}
+          {point.stalled && <span className="ml-2 border border-red-700 px-1 text-xs font-bold uppercase tracking-[0.1em] text-red-700">Stalled</span>}
+        </p>
       )}
       {state && stateBands && (
         <p className="text-sm text-gray-700">
@@ -234,6 +268,50 @@ function paceSummary(items: AgingItem[], pace: Record<string, AgingBands>): stri
   return `${behind.length} ${behind.length === 1 ? 'item is' : 'items are'} older than 85% of finished items were when they left the same state: ${named}${more}.`
 }
 
+/** Which open items need a conversation first, by whatever the chart is reading ages against. */
+interface Risk {
+  label: string
+  note: string
+  items: AgingItem[]
+}
+
+function riskOf(items: AgingItem[], mode: { sleDays: number | null; pace: Record<string, AgingBands> | null; bands: AgingBands | null }): Risk | null {
+  if (mode.sleDays !== null) {
+    const sle = mode.sleDays
+    return { label: 'Past the SLE', note: `older than ${sle} d`, items: olderThan(items, sle) }
+  }
+  if (mode.pace) {
+    const pace = mode.pace
+    return {
+      label: 'Behind pace',
+      note: 'past their state\'s 85th',
+      items: items.filter(item => {
+        const bands = item.currentState ? pace[normaliseHeader(item.currentState)] : undefined
+        return bands !== undefined && item.ageDays > bands.p85
+      }),
+    }
+  }
+  if (mode.bands) return { label: 'Past the 85th', note: `older than ${mode.bands.p85.toFixed(1)} d`, items: olderThan(items, mode.bands.p85) }
+  return null
+}
+
+/** The state holding the most at-risk items, or null when none have a state. */
+function mostAtRisk(risky: AgingItem[]): { state: string; count: number } | null {
+  const counts = new Map<string, number>()
+  for (const item of risky) {
+    if (item.currentState) counts.set(item.currentState, (counts.get(item.currentState) ?? 0) + 1)
+  }
+  const top = [...counts].sort((a, b) => b[1] - a[1])[0]
+  return top ? { state: top[0], count: top[1] } : null
+}
+
+function stalledSummary(stalled: AgingItem[], stalledDays: number): string {
+  if (stalled.length === 0) return ''
+  const named = stalled.slice(0, 3).map(item => item.id).join(', ')
+  const more = stalled.length > 3 ? ` and ${stalled.length - 3} more` : ''
+  return ` ${stalled.length} ${stalled.length === 1 ? 'has' : 'have'} sat in one state for more than ${stalledDays} days: ${named}${more}.`
+}
+
 /** Age is inclusive and the SLE is a ceiling, so an item on the target day is still inside it. */
 function sleSummary(items: AgingItem[], sleDays: number): string {
   const count = items.length
@@ -255,6 +333,7 @@ export default function AgingWipAnalysis({
   onResetTypeColours,
   stateDaysFor,
   exitAges,
+  enteredAt,
 }: AgingWipAnalysisProps) {
   const isMounted = useIsClient()
   const [asOf, setAsOf] = useState<number>(() => todayMs())
@@ -265,13 +344,16 @@ export default function AgingWipAnalysis({
   const [traced, setTraced] = useState<{ id: string; others: string[]; at: number } | null>(null)
   const [groupChoice, setGroupChoice] = useState<GroupBy>('state')
   const [bandMode, setBandMode] = useState<BandMode>('state')
+  const [showStalled, setShowStalled] = useState(true)
+  const [stalledDays, setStalledDays] = useState(DEFAULT_STALLED_DAYS)
+  const readingsRef = useRef<HTMLDListElement>(null)
   const [view, setView] = useState<ChartView>('normal')
   const maximised = view === 'maximised'
   const chartRef = useRef<HTMLDivElement>(null)
 
   useEscapeToRestore(view, () => setView('normal'))
 
-  const { items, bands, completedCount, columns, plotPoints, hasStates, hiddenCount } = useMemo(() => {
+  const { items, bands, completedCount, columns, plotPoints, hasStates, hiddenCount, stays, stalled } = useMemo(() => {
     const columnMap = detectColumns(data)
     const completed = toWorkItems(data, columnMap)
     const allItems = agingItems(toInProgressItems(data, columnMap), asOf)
@@ -298,19 +380,23 @@ export default function AgingWipAnalysis({
       columns = typed ? typeOrder.filter(type => open.has(type)) : [SINGLE_COLUMN]
       columnOf = item => (typed ? item.itemType : SINGLE_COLUMN)
     }
+    const stays = stayDays(items, data, asOf, enteredAt)
+    const stalled = new Set(showStalled ? items.filter(item => (stays.get(item.id) ?? 0) > stalledDays).map(item => item.id) : [])
     return {
+      stays,
+      stalled,
       items,
       bands: agingBands(completed),
       completedCount: completed.length,
       columns,
       // Recharts orders categories by first appearance, so points go column by column.
       // The sort is stable, so small groups still draw over big ones within a column.
-      plotPoints: groupPlotPoints(items, columnOf, typed ? typeColours : undefined)
+      plotPoints: groupPlotPoints(items, columnOf, stalled, typed ? typeColours : undefined)
         .sort((a, b) => columns.indexOf(a.column) - columns.indexOf(b.column)),
       hasStates,
       hiddenCount: allItems.length - items.length,
     }
-  }, [data, asOf, typeColours, stateOrder, hiddenStates, groupChoice])
+  }, [data, asOf, typeColours, stateOrder, hiddenStates, groupChoice, enteredAt, showStalled, stalledDays])
 
   // Pace bands per state, from the ages finished items left each state at.
   const pace = useMemo(() => {
@@ -367,7 +453,7 @@ export default function AgingWipAnalysis({
         <h2 className="text-2xl font-bold tracking-[0.08em] text-gray-900">Aging Work In Progress</h2>
         <div className="flex items-center gap-2">
           {isMounted && items.length > 0 && (
-            <ExportPngButton targetRef={chartRef} filename="aging-work-in-progress.png" />
+            <ExportPngButton targetRef={chartRef} appendRef={readingsRef} filename="aging-work-in-progress.png" />
           )}
           <ChartViewToggle view={view} onChange={setView} />
         </div>
@@ -432,6 +518,27 @@ export default function AgingWipAnalysis({
             className="w-20 px-2 py-1 border border-gray-300 rounded"
           />
         </label>
+        {stays.size > 0 && (
+          <label className="flex items-center gap-2 mb-4 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              checked={showStalled}
+              onChange={e => setShowStalled(e.target.checked)}
+              className="h-4 w-4"
+            />
+            <span>Stalled after</span>
+            <input
+              type="number"
+              min="1"
+              max="365"
+              value={stalledDays}
+              disabled={!showStalled}
+              onChange={e => setStalledDays(Math.max(1, Math.min(365, parseInt(e.target.value) || DEFAULT_STALLED_DAYS)))}
+              className="w-16 px-2 py-1 border border-gray-300 rounded disabled:opacity-50"
+            />
+            <span>days in one state</span>
+          </label>
+        )}
         {traceable && items.length > 0 && (
           <TraceItemSelect ids={traceIds} value={tracedId} onChange={pickTraced} />
         )}
@@ -497,7 +604,7 @@ export default function AgingWipAnalysis({
                 label={{ value: 'Age (days)', angle: -90, position: 'insideLeft', style: { textAnchor: 'middle', fill: SHEET_INK.inkSoft } }}
                 tick={{ fill: SHEET_INK.inkSoft }}
               />
-              <Tooltip content={<AgingTooltip pace={usePace ? pace : null} />} cursor={false} />
+              <Tooltip content={<AgingTooltip pace={usePace ? pace : null} stays={stays} />} cursor={false} />
               {showSle && SLE_FILLS.map(band => (
                 <ReferenceArea
                   key={String(band.below)}
@@ -595,16 +702,67 @@ export default function AgingWipAnalysis({
       )}
       </div>
 
-      {!maximised && items.length > 0 && (
-        /* The reading recorded at the foot of the field, the way a form states
-           its finding under the entry it was read from. */
-        <div className="mt-4 border-t border-gray-300 pt-3 text-sm text-gray-700">
-          <span className="sheet-figure mr-2 text-xs uppercase tracking-[0.12em] text-gray-400">
-            Reading
-          </span>
-          <p className="mt-1">{showSle ? sleSummary(items, sleDays) : agingSummary(items, bands, completedCount)}{usePace && ` ${paceSummary(items, pace)}`}</p>
-        </div>
-      )}
+      {!maximised && items.length > 0 && (() => {
+        const risk = riskOf(items, { sleDays: showSle ? sleDays : null, pace: usePace ? pace : null, bands: completedCount > 0 ? bands : null })
+        const worst = risk ? mostAtRisk(risk.items) : null
+        const stalledItems = items.filter(item => stalled.has(item.id))
+        const totalAge = items.reduce((sum, item) => sum + item.ageDays, 0)
+        const oldest = items[0]
+        return (
+          <>
+            {/* Insights: the figures a stand-up starts from, boxed like the other charts' readings and carried into the PNG. */}
+            <dl ref={readingsRef} className="mt-6 grid grid-cols-2 border-l border-t border-gray-300 md:grid-cols-3 xl:grid-cols-5">
+              <Reading
+                label="In progress"
+                value={String(items.length)}
+                note={`average age ${(totalAge / items.length).toFixed(1)} d · total ${totalAge} d`}
+              />
+              <Reading
+                label="Oldest"
+                value={`${oldest.ageDays} d`}
+                note={`${oldest.id}${oldest.currentState ? ` · in ${oldest.currentState}` : ''}`}
+              />
+              {risk && (
+                <Reading
+                  label={risk.label}
+                  value={String(risk.items.length)}
+                  note={risk.note}
+                  ink={risk.items.length > 0 ? 'text-red-700' : undefined}
+                />
+              )}
+              {risk && hasStates && (
+                <Reading
+                  label="Most at risk"
+                  value={worst ? worst.state : '—'}
+                  note={worst ? `${worst.count} ${worst.count === 1 ? 'item' : 'items'} ${risk.label.toLowerCase()}` : 'no state'}
+                  flag={worst ? 'Look here' : undefined}
+                  ink={worst ? 'text-red-700' : undefined}
+                />
+              )}
+              {showStalled && stays.size > 0 && (
+                <Reading
+                  label="Stalled"
+                  value={String(stalledItems.length)}
+                  note={`over ${stalledDays} d in one state · combined age ${stalledItems.reduce((sum, item) => sum + item.ageDays, 0)} d`}
+                  ink={stalledItems.length > 0 ? 'text-red-700' : undefined}
+                />
+              )}
+            </dl>
+            {/* The reading recorded at the foot of the field, the way a form states
+                its finding under the entry it was read from. */}
+            <div className="mt-4 border-t border-gray-300 pt-3 text-sm text-gray-700">
+              <span className="sheet-figure mr-2 text-xs uppercase tracking-[0.12em] text-gray-400">
+                Reading
+              </span>
+              <p className="mt-1">
+                {showSle ? sleSummary(items, sleDays) : agingSummary(items, bands, completedCount)}
+                {usePace && ` ${paceSummary(items, pace)}`}
+                {stalledSummary(stalledItems, stalledDays)}
+              </p>
+            </div>
+          </>
+        )
+      })()}
     </div>
   )
 }

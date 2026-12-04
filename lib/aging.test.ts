@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ageInDays, agingBands, agingItems, bandIndex, cumulativeExitAges, olderThan, paceBands } from './aging'
+import { ageInDays, agingBands, agingItems, bandIndex, cumulativeExitAges, olderThan, paceBands, stayDays } from './aging'
 import { detectColumns, toInProgressItems, toWorkItems } from './csv'
 
 const jan = (day: number, hour = 0) => new Date(2025, 0, day, hour).getTime()
@@ -90,5 +90,22 @@ describe('cumulativeExitAges', () => {
   it('runs the state days up in column order, skipping blanks', () => {
     const data = [{ item_id: 'A', start_date: '01/01/2025', end_date: '09/01/2025', 'In Progress days': '3', 'Review days': '', 'Testing days': '4' }]
     expect(cumulativeExitAges(data[0], data)).toEqual({ inprogress: 3, testing: 7 })
+  })
+})
+
+describe('stayDays', () => {
+  const data = [
+    { item_id: 'A', start_date: '01/01/2025', end_date: '', current_state: 'Testing', 'In Progress days': '3', 'Testing days': '4' },
+    { item_id: 'B', start_date: '05/01/2025', end_date: '', current_state: 'Testing', 'In Progress days': '2', 'Testing days': '' },
+  ]
+  const items = agingItems(toInProgressItems(data, detectColumns(data)), jan(10))
+
+  it('counts from when the item entered its state, inclusive, when the file logs transitions', () => {
+    const stays = stayDays(items, data, jan(10), new Map([['A', jan(8, 15)], ['B', jan(10, 9)]]))
+    expect(Object.fromEntries(stays)).toEqual({ A: 3, B: 1 })
+  })
+
+  it('falls back to the row column for the current state, leaving out blanks', () => {
+    expect(Object.fromEntries(stayDays(items, data, jan(10)))).toEqual({ A: 4 })
   })
 })

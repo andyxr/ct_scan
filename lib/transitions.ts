@@ -323,6 +323,17 @@ export function exitAges(log: TransitionLog, merges: StateMerges = {}): Map<stri
   return out
 }
 
+/** When each open, started item moved into the state it sits in now. */
+export function currentStateEntries(log: TransitionLog): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const item of log.items) {
+    const dates = itemDates(item)
+    if (!dates || dates.end !== null) continue
+    out.set(item.id, item.transitions[item.transitions.length - 1].at)
+  }
+  return out
+}
+
 /**
  * One row per started item. Every row carries every state column, blank where
  * the item spent no time there, so the first row's headers list them all in

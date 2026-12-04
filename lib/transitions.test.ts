@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectTransitionColumns, exitAges, missingTransitionHeaders, itemDates, mergedStates, parseDateTime, readTransitionLog, stateDaysUntil, toItemRows, uploadError } from './transitions'
+import { currentStateEntries, detectTransitionColumns, exitAges, missingTransitionHeaders, itemDates, mergedStates, parseDateTime, readTransitionLog, stateDaysUntil, toItemRows, uploadError } from './transitions'
 import { detectColumns, hasUsableEstimate, toInProgressItems, toWorkItems } from './csv'
 import { stateColumns, timeInState } from './timeInState'
 
@@ -140,5 +140,13 @@ describe('exitAges', () => {
   it('keys by merged name', () => {
     const ages = exitAges(log(), { inreview: 'Review' })
     expect(ages.get('A-1')).toEqual({ inprogress: 5, review: 10 })
+  })
+})
+
+describe('currentStateEntries', () => {
+  it('gives open items the time they entered the state they sit in now', () => {
+    const entries = currentStateEntries(log())
+    expect([...entries.keys()]).toEqual(['A-2'])
+    expect(entries.get('A-2')).toBe(new Date(2026, 10, 20, 10).getTime())
   })
 })

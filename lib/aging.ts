@@ -7,7 +7,7 @@
  * an open item could sit below a percentile line it has already passed.
  */
 
-import { normaliseHeader, percentile, type CsvRow, type InProgressItem, type WorkItem } from './csv'
+import { detectColumns, normaliseHeader, percentile, type CsvRow, type InProgressItem, type WorkItem } from './csv'
 import { parseStateDays, stateColumns } from './timeInState'
 
 export interface AgingItem {
@@ -113,6 +113,36 @@ export function paceBands(items: readonly ExitAges[]): Record<string, AgingBands
   const out: Record<string, AgingBands> = {}
   for (const [state, list] of ages) {
     if (list.length >= MIN_PACE_ITEMS) out[state] = bandsOf(list)
+  }
+  return out
+}
+
+/**
+ * Days each open item has sat in its current state as of a date, inclusive
+ * like age, by id. From when it entered the state when the file logs
+ * transitions; otherwise from the row's column for that state, when filled.
+ * Items with neither are absent.
+ */
+export function stayDays(
+  items: readonly AgingItem[],
+  data: CsvRow[],
+  asOf: number,
+  enteredAt?: ReadonlyMap<string, number>
+): Map<string, number> {
+  const out = new Map<string, number>()
+  const idColumn = detectColumns(data).id
+  const headerByState = new Map(stateColumns(data).map(column => [normaliseHeader(column.label), column.header]))
+  for (const item of items) {
+    const entered = enteredAt?.get(item.id)
+    if (entered !== undefined) {
+      out.set(item.id, Math.min(ageInDays(entered, asOf), item.ageDays))
+      continue
+    }
+    const header = item.currentState ? headerByState.get(normaliseHeader(item.currentState)) : undefined
+    if (!header || !idColumn) continue
+    const row = data.find(entry => String(entry[idColumn] ?? '').trim() === item.id)
+    const days = row ? parseStateDays(row[header]) : null
+    if (days !== null && days > 0) out.set(item.id, Math.min(days, item.ageDays))
   }
   return out
 }

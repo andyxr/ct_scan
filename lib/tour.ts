@@ -101,7 +101,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'aging-wip',
     title: 'Aging Work In Progress',
-    body: 'Each dot is an item still open, in a column for the workflow state it sits in, placed by how long it has been running. Behind each column are its pace bands: how old finished items were when they left that state. An item in the red is older than 95% of work that went through that step, and needs a conversation. The dashed lines are the whole-process percentiles; Bands switches the colour to them. Columns can switch to item type.',
+    body: 'Each dot is an item still open, in a column for the workflow state it sits in, placed by how long it has been running. Behind each column are its pace bands: how old finished items were when they left that state. An item in the red is older than 95% of work that went through that step, and needs a conversation. The dashed lines are the whole-process percentiles; Bands switches the colour to them. A square is a stalled item, sat in one state past the days you set. The readings underneath say how many are behind pace or stalled, and which state to look at first. Columns can switch to item type.',
     scene: { screen: 'analysis', id: 'aging-wip' },
     target: 'analysis-panel',
   },

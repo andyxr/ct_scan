@@ -26,7 +26,7 @@ import ThemeSelect from '@/components/ThemeSelect'
 import SplashScreen from '@/components/SplashScreen'
 import GuidedTour, { TourOffer } from '@/components/GuidedTour'
 import { DEMO_DATA } from '@/lib/demoData'
-import { detectTransitionColumns, exitAges, mergedStates, readTransitionLog, stateDaysUntil, toItemRows, type StateMerges } from '@/lib/transitions'
+import { currentStateEntries, detectTransitionColumns, exitAges, mergedStates, readTransitionLog, stateDaysUntil, toItemRows, type StateMerges } from '@/lib/transitions'
 import StateMergeControl from '@/components/StateMergeControl'
 import { scanBatchCloses } from '@/lib/batchCloses'
 import BatchCloseModal from '@/components/BatchCloseModal'
@@ -131,6 +131,8 @@ export default function Home() {
     () => (transitionLog ? exitAges(transitionLog, stateMerges) : undefined),
     [transitionLog, stateMerges]
   )
+  // When each open item entered its current state: Aging WIP's stalled highlight.
+  const enteredAt = useMemo(() => (transitionLog ? currentStateEntries(transitionLog) : undefined), [transitionLog])
   const columns = useMemo(() => detectColumns(csvData), [csvData])
   // Unfiltered: a batch close is a fact about the file, and filtering must not move the limit.
   const batchCloses = useMemo(() => scanBatchCloses(csvData), [csvData])
@@ -389,6 +391,7 @@ export default function Home() {
               hiddenStates={hiddenStates}
               stateDaysFor={stateDaysFor}
               exitAges={stateExitAges}
+              enteredAt={enteredAt}
               typeColours={typeColours}
               onTypeColourChange={(type, colour) => setColourOverrides(prev => ({ ...prev, [type]: colour }))}
               onResetTypeColours={() => setColourOverrides({})}
