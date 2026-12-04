@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ageInDays, agingBands, agingItems, olderThan } from './aging'
+import { ageInDays, agingBands, agingItems, bandIndex, cumulativeExitAges, olderThan, paceBands } from './aging'
 import { detectColumns, toInProgressItems, toWorkItems } from './csv'
 
 const jan = (day: number, hour = 0) => new Date(2025, 0, day, hour).getTime()
@@ -62,5 +62,33 @@ describe('olderThan', () => {
       { id: 'c', itemType: 'x', startDate: 0, ageDays: 7 },
     ]
     expect(olderThan(items, 8).map(i => i.id)).toEqual(['a'])
+  })
+})
+
+describe('paceBands', () => {
+  it('reads each state against the ages finished items left it at', () => {
+    const items = Array.from({ length: 10 }, (_, i) => ({ inprogress: i + 1, testing: i + 11 }))
+    const bands = paceBands(items)
+    expect(bands.inprogress.p50).toBe(5.5)
+    expect(bands.testing.p50).toBe(15.5)
+  })
+
+  it('leaves out a state with fewer than ten finished items', () => {
+    const items = Array.from({ length: 10 }, (_, i): Record<string, number> => (i < 9 ? { inprogress: 2, review: 3 } : { inprogress: 2 }))
+    expect(Object.keys(paceBands(items))).toEqual(['inprogress'])
+  })
+})
+
+describe('bandIndex', () => {
+  const bands = { p50: 2, p75: 4, p85: 6, p95: 8 }
+  it('names the slice an age falls in, edges inclusive', () => {
+    expect([1, 2, 3, 6, 8, 9].map(age => bandIndex(age, bands))).toEqual([0, 0, 1, 2, 3, 4])
+  })
+})
+
+describe('cumulativeExitAges', () => {
+  it('runs the state days up in column order, skipping blanks', () => {
+    const data = [{ item_id: 'A', start_date: '01/01/2025', end_date: '09/01/2025', 'In Progress days': '3', 'Review days': '', 'Testing days': '4' }]
+    expect(cumulativeExitAges(data[0], data)).toEqual({ inprogress: 3, testing: 7 })
   })
 })

@@ -3,9 +3,9 @@
 import { useMemo, useRef, useState } from 'react'
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceArea, ReferenceLine } from 'recharts'
 import { UNTYPED_ITEM_TYPE, detectColumns, normaliseHeader, formatDate, toInProgressItems, toWorkItems, type CsvRow } from '@/lib/csv'
-import { agingBands, agingItems, olderThan, type AgingBands, type AgingItem } from '@/lib/aging'
+import { MIN_PACE_ITEMS, agingBands, agingItems, bandIndex, cumulativeExitAges, olderThan, paceBands, type AgingBands, type AgingItem, type ExitAges } from '@/lib/aging'
 import { SHEET_INK } from '@/lib/colours'
-import { TRACE_PERCENTILES, itemTrace, rowStateDays } from '@/lib/itemTrace'
+import { TRACE_PERCENTILES, finishedRows, itemTrace, rowStateDays } from '@/lib/itemTrace'
 import { timeInState } from '@/lib/timeInState'
 import ItemTracePanel, { TraceItemSelect } from './ItemTracePanel'
 import { DEFAULT_SLE_DAYS } from '@/lib/sle'
@@ -31,6 +31,11 @@ interface AgingWipAnalysisProps {
    * which a per-item file may leave blank for open items.
    */
   stateDaysFor?: (id: string, until: number) => Record<string, number> | null
+  /**
+   * Per finished item, its age when it last left each state, for files that
+   * log transitions. Without it, ages are run up from the row's state columns.
+   */
+  exitAges?: ReadonlyMap<string, ExitAges>
 }
 
 /** One mark on the chart. Several open items can share a type and an age. */
@@ -49,6 +54,9 @@ const SINGLE_COLUMN = 'Work in progress'
 const NO_STATE = '(No state)'
 
 type GroupBy = 'state' | 'type'
+
+/** Per state: each column read against the ages finished items left that state at. Process: one set of bands from cycle time. */
+type BandMode = 'state' | 'process'
 
 const CHART_MARGIN = { top: 20, right: 136, bottom: 20, left: 60 }
 
@@ -157,15 +165,23 @@ function AgingDot({ activeKey, traced, ...props }: { activeKey?: string | null; 
 
 const DAY_MS = 86400000
 
+/** Where an age sits against a state's pace bands, by bandIndex. */
+const PACE_WORDS = ['inside the 50th percentile', 'past the 50th percentile', 'past the 75th percentile', 'past the 85th percentile', 'past the 95th percentile'] as const
+
 function AgingTooltip({
   active,
   payload,
+  pace,
 }: {
   active?: boolean
   payload?: ReadonlyArray<{ payload?: PlotPoint }>
+  /** Pace bands by state key, when the chart is showing them. */
+  pace?: Record<string, AgingBands> | null
 }) {
   if (!active || !payload?.[0]?.payload) return null
   const point = payload[0].payload
+  const state = point.items[0].currentState
+  const stateBands = state ? pace?.[normaliseHeader(state)] : undefined
   return (
     <div className="bg-white p-3 border-2 border-gray-300 rounded shadow-lg max-h-64 overflow-y-auto">
       {point.items.map(item => (
@@ -174,6 +190,11 @@ function AgingTooltip({
       <p className="font-semibold text-lg text-gray-900 mt-1">{point.ageDays} days old</p>
       {point.items[0].currentState && (
         <p className="text-sm text-gray-700">Now in {point.items[0].currentState}</p>
+      )}
+      {state && stateBands && (
+        <p className="text-sm text-gray-700">
+          Pace in {state}: {PACE_WORDS[bandIndex(point.ageDays, stateBands)]}. 85% of finished items had left it by day {stateBands.p85.toFixed(1)}.
+        </p>
       )}
       <p className="text-xs text-gray-500 mt-1">Started: {formatDate(point.items[0].startDate)}</p>
     </div>
@@ -201,6 +222,18 @@ function agingSummary(items: AgingItem[], bands: AgingBands, completedCount: num
   return `${count} ${noun} in progress. ${past85} ${past85 === 1 ? 'has' : 'have'} already run longer than the 85th percentile.${tail} ${against} The oldest, ${oldest.id}, is ${oldest.ageDays} days old.`
 }
 
+/** Items older than their state's 85th pace percentile: they are slower through it than 85% of finished work. */
+function paceSummary(items: AgingItem[], pace: Record<string, AgingBands>): string {
+  const behind = items.filter(item => {
+    const bands = item.currentState ? pace[normaliseHeader(item.currentState)] : undefined
+    return bands !== undefined && item.ageDays > bands.p85
+  })
+  if (behind.length === 0) return 'Every item is inside the 85th pace percentile for the state it is in.'
+  const named = behind.slice(0, 3).map(item => `${item.id} in ${item.currentState}`).join(', ')
+  const more = behind.length > 3 ? ` and ${behind.length - 3} more` : ''
+  return `${behind.length} ${behind.length === 1 ? 'item is' : 'items are'} older than 85% of finished items were when they left the same state: ${named}${more}.`
+}
+
 /** Age is inclusive and the SLE is a ceiling, so an item on the target day is still inside it. */
 function sleSummary(items: AgingItem[], sleDays: number): string {
   const count = items.length
@@ -221,6 +254,7 @@ export default function AgingWipAnalysis({
   onTypeColourChange,
   onResetTypeColours,
   stateDaysFor,
+  exitAges,
 }: AgingWipAnalysisProps) {
   const isMounted = useIsClient()
   const [asOf, setAsOf] = useState<number>(() => todayMs())
@@ -230,6 +264,7 @@ export default function AgingWipAnalysis({
   // at: when the item was picked, so an open item's current stay is counted to then, not re-read each render.
   const [traced, setTraced] = useState<{ id: string; others: string[]; at: number } | null>(null)
   const [groupChoice, setGroupChoice] = useState<GroupBy>('state')
+  const [bandMode, setBandMode] = useState<BandMode>('state')
   const [view, setView] = useState<ChartView>('normal')
   const maximised = view === 'maximised'
   const chartRef = useRef<HTMLDivElement>(null)
@@ -277,11 +312,19 @@ export default function AgingWipAnalysis({
     }
   }, [data, asOf, typeColours, stateOrder, hiddenStates, groupChoice])
 
-  const yMax = useMemo(() => {
-    const oldest = items[0]?.ageDays ?? 0
-    // The SLE is a target, not data, so it has to be pulled into the range or it draws off the chart.
-    return Math.ceil(Math.max(oldest, bands.p95, showSle ? sleDays : 0, 1) * 1.1)
-  }, [items, bands.p95, showSle, sleDays])
+  // Pace bands per state, from the ages finished items left each state at.
+  const pace = useMemo(() => {
+    const finished = finishedRows(data)
+    return paceBands([...finished].map(([id, { row }]) => exitAges?.get(id) ?? cumulativeExitAges(row, data)))
+  }, [data, exitAges])
+  const byState = hasStates && groupChoice === 'state'
+  const pacedColumns = byState ? columns.filter(column => pace[normaliseHeader(column)]) : []
+  const unpacedColumns = byState ? columns.filter(column => column !== NO_STATE && !pace[normaliseHeader(column)]) : []
+  const usePace = !showSle && bandMode === 'state' && pacedColumns.length > 0
+
+  const paceTop = usePace ? Math.max(...pacedColumns.map(column => pace[normaliseHeader(column)].p95)) : 0
+  // The SLE is a target, not data, so it has to be pulled into the range or it draws off the chart.
+  const yMax = Math.ceil(Math.max(items[0]?.ageDays ?? 0, bands.p95, paceTop, showSle ? sleDays : 0, 1) * 1.1)
 
   // Finished items' days per shown state, which a traced item's days are read against.
   const stateHistory = useMemo(() => {
@@ -392,9 +435,28 @@ export default function AgingWipAnalysis({
         {traceable && items.length > 0 && (
           <TraceItemSelect ids={traceIds} value={tracedId} onChange={pickTraced} />
         )}
+        {byState && pacedColumns.length > 0 && (
+          <label className="flex items-center gap-2 mb-4 text-sm text-gray-700">
+            <span>Bands</span>
+            <select
+              value={bandMode}
+              onChange={e => setBandMode(e.target.value as BandMode)}
+              disabled={showSle}
+              className="px-2 py-1 border border-gray-300 rounded bg-white disabled:opacity-50"
+            >
+              <option value="state">Pace per state</option>
+              <option value="process">Whole process</option>
+            </select>
+          </label>
+        )}
         <span className="flex items-center gap-2 mb-4 text-sm text-gray-500">
           Percentiles from {completedCount} completed {completedCount === 1 ? 'item' : 'items'}
         </span>
+        {usePace && unpacedColumns.length > 0 && (
+          <span className="flex items-center gap-2 mb-4 text-sm text-gray-500">
+            No pace bands for {unpacedColumns.join(', ')}: fewer than {MIN_PACE_ITEMS} finished items left {unpacedColumns.length === 1 ? 'it' : 'them'}
+          </span>
+        )}
         {hiddenCount > 0 && (
           <span className="flex items-center gap-2 mb-4 text-sm text-gray-500">
             {hiddenCount} open {hiddenCount === 1 ? 'item' : 'items'} in hidden states
@@ -435,7 +497,7 @@ export default function AgingWipAnalysis({
                 label={{ value: 'Age (days)', angle: -90, position: 'insideLeft', style: { textAnchor: 'middle', fill: SHEET_INK.inkSoft } }}
                 tick={{ fill: SHEET_INK.inkSoft }}
               />
-              <Tooltip content={<AgingTooltip />} cursor={false} />
+              <Tooltip content={<AgingTooltip pace={usePace ? pace : null} />} cursor={false} />
               {showSle && SLE_FILLS.map(band => (
                 <ReferenceArea
                   key={String(band.below)}
@@ -447,7 +509,25 @@ export default function AgingWipAnalysis({
                   ifOverflow="hidden"
                 />
               ))}
-              {!showSle && completedCount > 0 && BAND_FILLS.map(band => (
+              {/* Pace: each column its own heat strip, edges at the ages finished items left that state. */}
+              {usePace && pacedColumns.flatMap(column => {
+                const stateBands = pace[normaliseHeader(column)]
+                return BAND_FILLS.map(band => (
+                  <ReferenceArea
+                    key={`${column}-${band.from}`}
+                    x1={column}
+                    x2={column}
+                    y1={band.from === null ? 0 : stateBands[band.from]}
+                    y2={band.to === null ? yMax : stateBands[band.to]}
+                    fill={band.fill}
+                    fillOpacity={band.opacity}
+                    stroke={SHEET_INK.stockRaised}
+                    strokeWidth={2}
+                    ifOverflow="hidden"
+                  />
+                ))
+              })}
+              {!showSle && !usePace && completedCount > 0 && BAND_FILLS.map(band => (
                 <ReferenceArea
                   key={`${band.from}-${band.to}`}
                   y1={bandEdge(band.from, 0)}
@@ -463,7 +543,7 @@ export default function AgingWipAnalysis({
                   key={line.key}
                   y={bands[line.key]}
                   stroke={line.stroke}
-                  strokeWidth={showSle ? 1 : 2}
+                  strokeWidth={showSle || usePace ? 1 : 2}
                   strokeDasharray={line.dash}
                   ifOverflow="visible"
                   label={{
@@ -522,7 +602,7 @@ export default function AgingWipAnalysis({
           <span className="sheet-figure mr-2 text-xs uppercase tracking-[0.12em] text-gray-400">
             Reading
           </span>
-          <p className="mt-1">{showSle ? sleSummary(items, sleDays) : agingSummary(items, bands, completedCount)}</p>
+          <p className="mt-1">{showSle ? sleSummary(items, sleDays) : agingSummary(items, bands, completedCount)}{usePace && ` ${paceSummary(items, pace)}`}</p>
         </div>
       )}
     </div>

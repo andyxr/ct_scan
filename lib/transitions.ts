@@ -22,6 +22,7 @@
  */
 
 import { COLUMN_ALIASES, normaliseHeader, parseDate, validationError, type CsvRow } from './csv'
+import { ageInDays, type ExitAges } from './aging'
 
 export interface TransitionColumns {
   id: string
@@ -297,6 +298,29 @@ export function stateDaysUntil(log: TransitionLog, merges: StateMerges, id: stri
   if (!item || !dates) return null
   const ms = stateMs(log, merges, item, dates.start, Math.min(dates.end ?? until, until))
   return Object.fromEntries([...ms].map(([name, total]) => [normaliseHeader(name), Math.ceil(total / DAY_MS)]))
+}
+
+/**
+ * Per finished item, how old it was when it last left each state between its
+ * start and end, keyed by normalised merged state name. Rework counts: an
+ * item sent back to a state is aged at its final exit.
+ */
+export function exitAges(log: TransitionLog, merges: StateMerges = {}): Map<string, ExitAges> {
+  const out = new Map<string, ExitAges>()
+  for (const item of log.items) {
+    const dates = itemDates(item)
+    if (!dates || dates.end === null) continue
+    const { start, end } = dates
+    const ages: Record<string, number> = {}
+    const t = item.transitions
+    t.forEach((tr, i) => {
+      const leftAt = t[i + 1]?.at
+      if (leftAt === undefined || leftAt <= start || leftAt > end) return
+      ages[normaliseHeader(displayName(log, merges, tr.to))] = ageInDays(start, leftAt)
+    })
+    out.set(item.id, ages)
+  }
+  return out
 }
 
 /**

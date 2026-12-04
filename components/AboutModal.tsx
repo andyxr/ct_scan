@@ -18,6 +18,7 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
            <li>Transition logs: upload one row per status change (<code>item_id</code>, <code>transition_date</code>, <code>from_state</code>, <code>to_state</code>), or a Jira status-change export as it is. Work starts at the first move to In Progress and ends at the final move to Done</li>
            <li>Workflow states panel: merge states by giving them the same name, and untick states to leave them out of the state charts</li>
            <li>Aging Work In Progress by workflow state: one column per state, in workflow order</li>
+          <li>Aging Work In Progress pace bands: each state column is coloured by how old finished items were when they left that state, so an item is read against its own step, not the whole process. A state needs 10 finished items through it</li>
            <li>Time Spent in State from transitions: every visit to a state counted, with a tail figure per state and the slowest state flagged</li>
            <li>Trace an item on Cycle Time Analysis, Aging Work In Progress or Time Spent in State: its days in each workflow state, read against finished items, with states it skipped or has not reached yet marked</li>
          </ul>

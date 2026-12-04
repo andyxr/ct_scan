@@ -7,7 +7,8 @@
  * an open item could sit below a percentile line it has already passed.
  */
 
-import { percentile, type InProgressItem, type WorkItem } from './csv'
+import { normaliseHeader, percentile, type CsvRow, type InProgressItem, type WorkItem } from './csv'
+import { parseStateDays, stateColumns } from './timeInState'
 
 export interface AgingItem {
   id: string
@@ -53,15 +54,74 @@ export function agingItems(items: readonly InProgressItem[], asOf: number): Agin
     .sort((a, b) => b.ageDays - a.ageDays)
 }
 
+function bandsOf(values: readonly number[]): AgingBands {
+  const list = [...values]
+  return {
+    p50: percentile(list, 0.5),
+    p75: percentile(list, 0.75),
+    p85: percentile(list, 0.85),
+    p95: percentile(list, 0.95),
+  }
+}
+
 /** Percentiles of completed cycle times. All zero when nothing has completed. */
 export function agingBands(completed: readonly WorkItem[]): AgingBands {
-  const cycleTimes = completed.map(item => item.cycleTime)
-  return {
-    p50: percentile(cycleTimes, 0.5),
-    p75: percentile(cycleTimes, 0.75),
-    p85: percentile(cycleTimes, 0.85),
-    p95: percentile(cycleTimes, 0.95),
+  return bandsOf(completed.map(item => item.cycleTime))
+}
+
+/**
+ * How old a finished item was when it last left each state: inclusive days
+ * from its start, keyed by normalised state name. An open item in a state is
+ * read against these ages, the way a finished item's cycle time is read
+ * against the percentile lines.
+ */
+export type ExitAges = Readonly<Record<string, number>>
+
+/** A state needs this many finished items through it before its pace bands mean anything. */
+export const MIN_PACE_ITEMS = 10
+
+/**
+ * Exit ages from a one-row-per-item row's state columns: the running total of
+ * days, in column order, up to and including each state. Assumes work moves
+ * through the columns in order; a transition log gives exact ages instead.
+ */
+export function cumulativeExitAges(row: CsvRow, data: CsvRow[]): ExitAges {
+  const out: Record<string, number> = {}
+  let total = 0
+  for (const column of stateColumns(data)) {
+    const days = parseStateDays(row[column.header])
+    if (days === null || days <= 0) continue
+    total += days
+    out[normaliseHeader(column.label)] = total
   }
+  return out
+}
+
+/**
+ * Pace percentiles per state: the ages at which finished items left it. States
+ * with fewer than MIN_PACE_ITEMS finished items through them are absent.
+ */
+export function paceBands(items: readonly ExitAges[]): Record<string, AgingBands> {
+  const ages = new Map<string, number[]>()
+  for (const item of items) {
+    for (const [state, age] of Object.entries(item)) {
+      const list = ages.get(state)
+      if (list) list.push(age)
+      else ages.set(state, [age])
+    }
+  }
+  const out: Record<string, AgingBands> = {}
+  for (const [state, list] of ages) {
+    if (list.length >= MIN_PACE_ITEMS) out[state] = bandsOf(list)
+  }
+  return out
+}
+
+/** Which band an age sits in: 0 up to the 50th, 1 to the 75th, 2 to the 85th, 3 to the 95th, 4 past it. */
+export function bandIndex(age: number, bands: AgingBands): number {
+  const edges = [bands.p50, bands.p75, bands.p85, bands.p95]
+  const index = edges.findIndex(edge => age <= edge)
+  return index === -1 ? edges.length : index
 }
 
 /** Open items whose age has passed a band, strictly. */

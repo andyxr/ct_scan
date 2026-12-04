@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectTransitionColumns, missingTransitionHeaders, itemDates, mergedStates, parseDateTime, readTransitionLog, stateDaysUntil, toItemRows, uploadError } from './transitions'
+import { detectTransitionColumns, exitAges, missingTransitionHeaders, itemDates, mergedStates, parseDateTime, readTransitionLog, stateDaysUntil, toItemRows, uploadError } from './transitions'
 import { detectColumns, hasUsableEstimate, toInProgressItems, toWorkItems } from './csv'
 import { stateColumns, timeInState } from './timeInState'
 
@@ -122,5 +122,23 @@ describe('stateDaysUntil', () => {
     expect(stateDaysUntil(log(), { inreview: 'Review' }, 'A-1', Date.now())).toEqual({ inprogress: 4, review: 6 })
     expect(stateDaysUntil(log(), {}, 'A-3', Date.now())).toBeNull()
     expect(stateDaysUntil(log(), {}, 'nope', Date.now())).toBeNull()
+  })
+})
+
+describe('exitAges', () => {
+  it('ages each finished item at its last exit from each state, from its start', () => {
+    const ages = exitAges(log())
+    // A-1 starts 01/09: In Progress left 05/09, In Review left 10/09.
+    expect(ages.get('A-1')).toEqual({ inprogress: 5, inreview: 10 })
+    // A-4 passed Review before it started; only the exit after its start counts.
+    expect(ages.get('A-4')).toEqual({ inprogress: 2, review: 3 })
+    // Open and never-started items have none.
+    expect(ages.has('A-2')).toBe(false)
+    expect(ages.has('A-3')).toBe(false)
+  })
+
+  it('keys by merged name', () => {
+    const ages = exitAges(log(), { inreview: 'Review' })
+    expect(ages.get('A-1')).toEqual({ inprogress: 5, review: 10 })
   })
 })
