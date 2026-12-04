@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
-import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceArea, ReferenceLine } from 'recharts'
+import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, ResponsiveContainer, ReferenceArea, ReferenceLine } from 'recharts'
 import { UNTYPED_ITEM_TYPE, detectColumns, normaliseHeader, formatDate, toInProgressItems, toWorkItems, type CsvRow } from '@/lib/csv'
 import { MIN_PACE_ITEMS, agingBands, agingItems, bandIndex, cumulativeExitAges, olderThan, paceBands, stayDays, type AgingBands, type AgingItem, type ExitAges } from '@/lib/aging'
 import { SHEET_INK } from '@/lib/colours'
@@ -158,35 +158,56 @@ function AgingDot({ activeKey, traced, ...props }: { activeKey?: string | null; 
   // While an item is traced, its dot is ringed in ink and the rest stand back.
   const holdsTraced = traced ? payload.items.some(item => item.id === traced) : false
   const r = radiusForCount(payload.items.length) + (holdsTraced ? 2 : 0)
+  const dim = traced && !holdsTraced ? 0.25 : undefined
+  const className = `scatter-dot${activeKey === payload.key ? ' scatter-dot--active' : ''}`
   // A stalled item is a square, so it stands out from its column without a new colour.
-  if (payload.stalled) {
-    return (
-      <rect
-        x={cx - r}
-        y={cy - r}
-        width={r * 2}
-        height={r * 2}
-        fill={payload.fill}
-        fillOpacity={traced && !holdsTraced ? 0.25 : undefined}
-        stroke={holdsTraced ? SHEET_INK.ink : SHEET_INK.red}
-        strokeWidth={holdsTraced ? 3 : 2}
-        className={`scatter-dot${activeKey === payload.key ? ' scatter-dot--active' : ''}`}
-        style={{ cursor: 'pointer' }}
-      />
-    )
-  }
-  return (
+  const mark = payload.stalled ? (
+    <rect
+      x={cx - r}
+      y={cy - r}
+      width={r * 2}
+      height={r * 2}
+      fill={payload.fill}
+      fillOpacity={dim}
+      stroke={holdsTraced ? SHEET_INK.ink : SHEET_INK.red}
+      strokeWidth={holdsTraced ? 3 : 2}
+      className={className}
+      data-key={payload.key}
+      style={{ cursor: 'pointer' }}
+    />
+  ) : (
     <circle
       cx={cx}
       cy={cy}
       r={r}
       fill={payload.fill}
-      fillOpacity={traced && !holdsTraced ? 0.25 : undefined}
+      fillOpacity={dim}
       stroke={holdsTraced ? SHEET_INK.ink : undefined}
       strokeWidth={holdsTraced ? 3 : undefined}
-      className={`scatter-dot${activeKey === payload.key ? ' scatter-dot--active' : ''}`}
+      className={className}
+      data-key={payload.key}
       style={{ cursor: 'pointer' }}
     />
+  )
+  if (payload.items.length === 1) return mark
+  // Several items share this age: the count is printed on the mark, so a projected chart can be read without hovering.
+  return (
+    <g>
+      {mark}
+      <text
+        x={cx}
+        y={cy}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={12}
+        fontWeight={700}
+        fill={SHEET_INK.stockRaised}
+        fillOpacity={dim}
+        pointerEvents="none"
+      >
+        {payload.items.length}
+      </text>
+    </g>
   )
 }
 
@@ -347,6 +368,9 @@ export default function AgingWipAnalysis({
   const [showStalled, setShowStalled] = useState(true)
   const [stalledDays, setStalledDays] = useState(DEFAULT_STALLED_DAYS)
   const readingsRef = useRef<HTMLDListElement>(null)
+  // The item tooltip, drawn by hand: Recharts' own lost track of the mark under the pointer and stayed up after it left.
+  const [hover, setHover] = useState<{ point: PlotPoint; x: number; y: number; flipX: boolean; flipY: boolean } | null>(null)
+  const [cursor, setCursor] = useState<{ top: number; left: number; width: number; days: number } | null>(null)
   const [view, setView] = useState<ChartView>('normal')
   const maximised = view === 'maximised'
   const chartRef = useRef<HTMLDivElement>(null)
@@ -410,6 +434,44 @@ export default function AgingWipAnalysis({
 
   const paceTop = usePace ? Math.max(...pacedColumns.map(column => pace[normaliseHeader(column)].p95)) : 0
   // The SLE is a target, not data, so it has to be pulled into the range or it draws off the chart.
+  /**
+   * Where the pointer sits on the age axis. The plot area is read off the
+   * chart's own clip rect, so it follows the margins and axis sizes Recharts
+   * settled on.
+   */
+  const moveCursor = (event: React.MouseEvent<HTMLDivElement>) => {
+    // The tooltip follows the mark under the pointer, read from the DOM on every move. Recharts
+    // redraws its marks as the pointer moves and its enter and leave events miss some of them.
+    const chartBox = event.currentTarget.getBoundingClientRect()
+    const mark = event.target instanceof Element ? event.target.closest('.scatter-dot') : null
+    const point = mark ? plotPoints.find(entry => entry.key === mark.getAttribute('data-key')) : undefined
+    if (point) {
+      const hx = event.clientX - chartBox.left
+      const hy = event.clientY - chartBox.top
+      // Open toward the plot's centre so the tooltip never runs off an edge.
+      setHover({ point, x: hx, y: hy, flipX: hx > chartBox.width / 2, flipY: hy > chartBox.height / 2 })
+      setHoveredPoint(point.key)
+    } else {
+      setHover(null)
+      setHoveredPoint(null)
+    }
+    const svg = event.currentTarget.querySelector('svg.recharts-surface')
+    const plot = svg?.querySelector('clipPath rect')
+    if (!svg || !plot) return setCursor(null)
+    const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(name => Number(plot.getAttribute(name)))
+    const svgBox = svg.getBoundingClientRect()
+    const box = event.currentTarget.getBoundingClientRect()
+    const px = event.clientX - svgBox.left
+    const py = event.clientY - svgBox.top
+    if (!(height > 0) || px < x || px > x + width || py < y || py > y + height) return setCursor(null)
+    setCursor({
+      top: svgBox.top - box.top + py,
+      left: svgBox.left - box.left + x,
+      width,
+      days: Math.round(yMax * (1 - (py - y) / height)),
+    })
+  }
+
   const yMax = Math.ceil(Math.max(items[0]?.ageDays ?? 0, bands.p95, paceTop, showSle ? sleDays : 0, 1) * 1.1)
 
   // Finished items' days per shown state, which a traced item's days are read against.
@@ -440,6 +502,8 @@ export default function AgingWipAnalysis({
     const ids = datum.items.map(item => item.id)
     const keep = tracedId && ids.includes(tracedId) ? tracedId : ids[0]
     setTraced({ id: keep, others: ids.filter(id => id !== keep), at: Date.now() })
+    // Opening the trace narrows the plot; the cursor is re-measured on the next move.
+    setCursor(null)
   }
   const pickTraced = (id: string | null) => setTraced(id ? { id, others: traced?.others.includes(id) ? [traced.id, ...traced.others].filter(other => other !== id) : [], at: Date.now() } : null)
 
@@ -581,7 +645,42 @@ export default function AgingWipAnalysis({
       )}
 
       <div className={maximised ? 'flex flex-1 min-h-[16rem] w-full gap-4' : 'flex h-[40rem] w-full gap-4'}>
-      <div ref={chartRef} className="sheet-plot h-full min-w-0 flex-1 select-none">
+      <div
+        ref={chartRef}
+        className="sheet-plot relative h-full min-w-0 flex-1 select-none"
+        onMouseMove={moveCursor}
+        onMouseLeave={() => {
+          setCursor(null)
+          setHover(null)
+          setHoveredPoint(null)
+        }}
+      >
+        {/* The age cursor: a rule across the plot at the pointer's height, read off in days. HTML, so it never reaches the PNG. */}
+        {cursor && (
+          <div
+            className="pointer-events-none absolute z-10 border-t border-dashed"
+            style={{ top: cursor.top, left: cursor.left, width: cursor.width, borderColor: SHEET_INK.inkSoft }}
+          >
+            <span
+              className="sheet-figure absolute px-1 text-xs font-bold"
+              style={{ left: 0, transform: 'translate(calc(-100% - 4px), -50%)', background: SHEET_INK.stockRaised, color: SHEET_INK.ink, border: `1px solid ${SHEET_INK.inkSoft}` }}
+            >
+              {cursor.days} d
+            </span>
+          </div>
+        )}
+        {hover && (
+          <div
+            className="pointer-events-none absolute z-20"
+            style={{
+              left: hover.x + (hover.flipX ? -16 : 16),
+              top: hover.y + (hover.flipY ? -16 : 16),
+              transform: `translate(${hover.flipX ? '-100%' : '0'}, ${hover.flipY ? '-100%' : '0'})`,
+            }}
+          >
+            <AgingTooltip active payload={[{ payload: hover.point }]} pace={usePace ? pace : null} stays={stays} />
+          </div>
+        )}
         {isMounted && items.length > 0 ? (
           <ResponsiveContainer width="100%" height="100%">
             <ScatterChart margin={CHART_MARGIN}>
@@ -604,8 +703,7 @@ export default function AgingWipAnalysis({
                 label={{ value: 'Age (days)', angle: -90, position: 'insideLeft', style: { textAnchor: 'middle', fill: SHEET_INK.inkSoft } }}
                 tick={{ fill: SHEET_INK.inkSoft }}
               />
-              <Tooltip content={<AgingTooltip pace={usePace ? pace : null} stays={stays} />} cursor={false} />
-              {showSle && SLE_FILLS.map(band => (
+                {showSle && SLE_FILLS.map(band => (
                 <ReferenceArea
                   key={String(band.below)}
                   y1={band.below ? 0 : sleDays}
@@ -677,8 +775,6 @@ export default function AgingWipAnalysis({
                 shape={(props: unknown) => <AgingDot {...(props as object)} activeKey={hoveredPoint} traced={tracedId} />}
                 isAnimationActive={false}
                 onClick={(point: unknown) => traceable && clickPoint(point)}
-                onMouseEnter={(point: unknown) => setHoveredPoint((point as PlotPoint)?.key ?? null)}
-                onMouseLeave={() => setHoveredPoint(null)}
               />
             </ScatterChart>
           </ResponsiveContainer>
@@ -720,7 +816,7 @@ export default function AgingWipAnalysis({
               <Reading
                 label="Oldest"
                 value={`${oldest.ageDays} d`}
-                note={`${oldest.id}${oldest.currentState ? ` · in ${oldest.currentState}` : ''}`}
+                note={`${oldest.id}${oldest.currentState ? ` · ${oldest.currentState}` : ''}`}
               />
               {risk && (
                 <Reading
@@ -758,6 +854,14 @@ export default function AgingWipAnalysis({
                 {showSle ? sleSummary(items, sleDays) : agingSummary(items, bands, completedCount)}
                 {usePace && ` ${paceSummary(items, pace)}`}
                 {stalledSummary(stalledItems, stalledDays)}
+              </p>
+            </div>
+            <div className="mt-6 text-sm text-gray-600 space-y-2">
+              <p>
+                <strong>Reading it:</strong> each dot is an item still in progress, in the column for the state it sits in, as high as its age in days. A number on a dot is how many items share that age. Behind each column are its pace bands: how old finished items were when they left that state. An item in the red is older than 95% of the work that went through that step; something is different about it. A square is a stalled item, sat in one state past the days set above. Move the pointer over the chart to read off an age.
+              </p>
+              <p>
+                <strong>Questions for the team:</strong> start with the items in the red and the stalled squares. What is going on with it, and what would move it on? Was it ready to start? If not, put it back in the backlog; the earlier in the workflow, the more that helps. Is it still worth doing? If not, close it. Is it too big? Split it and finish the smaller pieces. Then look at the items started most recently, which can show trouble early. The oldest items should be the ones closest to done, on the right; an old item on the left needs a conversation first.
               </p>
             </div>
           </>
