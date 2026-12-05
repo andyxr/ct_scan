@@ -22,20 +22,45 @@ app's own chrome.
 
 ## Product Purpose
 
-Flowgauge turns a CSV of completed work items into an honest read on a team's
-delivery. The user uploads one row per completed item; the app derives cycle time
-from the dates and offers four analyses:
+Flowgauge turns a CSV of work items into an honest read on a team's delivery.
+The user uploads either one row per item (a blank end date marks it in progress)
+or a transition log of one row per status change, which the app folds into one
+row per item with days per workflow state. Cycle time is always derived from the
+dates. Eleven analyses follow:
 
-- **Cycle time scatterplot** with 50th/75th/85th/95th percentile lines, optional
-  sprint and average overlays, and an SLE (Service Level Expectation) assessment
-  that reports status, tail concentration, per-type breakdown and trend.
-- **Process behaviour chart** (Wheeler/Shewhart) with central line, process
-  limits by the median moving range method, a moving range chart, and signal
-  detection for points outside limits and runs of 8+ on one side.
-- **Correlation analysis** comparing estimates against actual cycle times.
-- **Monte Carlo forecast** sampling historical throughput, answering both
+**Cycle time**
+- **Cycle Time Analysis**: scatterplot with 50th/75th/85th/95th percentile
+  lines, optional sprint and average overlays, and an SLE (Service Level
+  Expectation) assessment that reports status, tail concentration, per-type
+  breakdown and trend. Click a dot to trace the item through its states.
+- **Cycle Time Histogram**: items per number of days, with percentile lines.
+- **Aging Work In Progress**: open items by age against finished cycle times,
+  grouped by workflow state, with per-state pace bands, stalled-item marking,
+  readings under the chart and questions for the team.
+- **Time Spent in State**: days finished items spent in each workflow state,
+  slowest state flagged, with item traces.
+
+**Stability and variation**
+- **Process Behaviour Chart** (Wheeler/Shewhart XmR) with central line, process
+  limits by the median moving range method, a moving range chart, signal
+  detection for points outside limits and runs of 8+ on one side, and zoom.
+- **Throughput Run Chart**: completions per day, week or fortnight against the
+  median, with run-chart shift and trend rules.
+- **Throughput Histogram**: how often a period finished a given number of items.
+- **Throughput by Item Type**: completions per period, stacked by type.
+
+**Estimation and forecasting**
+- **Correlation Analysis** comparing estimates against actual cycle times.
+- **Monte Carlo Simulation** sampling historical daily throughput, answering both
   "how many items by a date" and "when will N items be done", at 50/85/95%
-  confidence.
+  confidence. Batch-close days (bookkeeping sweeps) are detected and can be
+  capped so the forecast does not treat them as repeatable.
+
+**Workflow**
+- **Animate**: replays one item's journey across a board of workflow states,
+  backward moves in red. Transition logs only.
+
+An analysis the file cannot support is shown unavailable with its reason.
 
 Success is a team seeing something true about their process that they would not
 have seen in a burndown, and being able to take the picture away with them.
@@ -57,9 +82,11 @@ Entirely client-side: the CSV never leaves the browser, parsed with Papaparse in
 the page. There is no account, no backend and no persistence, so the whole
 experience is one session — upload, choose an analysis, explore, export.
 
-The workflow is linear and shallow: splash, then upload (or demo data), then a
-four-way analysis choice, then a single analysis at a time with a persistent nav
-between them and an item-type filter across all of them.
+The workflow is linear and shallow: splash, then upload (or demo data), then an
+eleven-way analysis choice, then a single analysis at a time with a persistent nav
+between them. Item-type, date-range and workflow-state controls (merge states,
+hide states) apply across all of them. A guided tour, offered on first visit,
+walks every screen through the real controls.
 
 Two behaviours shape every screen. Each analysis panel has a **maximised mode**
 that takes over the full viewport and hides its explanatory prose, for projecting
@@ -69,19 +96,27 @@ the chart alone. Each has a **PNG export** that rasterises the chart region.
 
 - Next.js 15 App Router, React 18, TypeScript strict, Tailwind CSS 4, Recharts 3.2,
   Lucide icons, Papaparse. Vitest for the lib layer.
-- The current visual system is implemented as a **Tailwind token remap** in
+- The visual system is implemented as a **Tailwind token remap** in
   `app/globals.css`: `:root` rebinds `--color-gray-*`, `--color-blue-*` and every
   `--radius-*`, so existing utility classes across all components resolve to the
   new values without being edited. Shadows are overridden per utility because
-  `.shadow-md` inlines its value. Any replacement world should use this same
-  mechanism rather than editing classes across twenty components.
+  `.shadow-md` inlines its value. Themes (Default, MacOS8, Liquid Glass, Paper;
+  `lib/theme.ts`) use the same mechanism under `[data-theme="..."]` on `<html>`,
+  remembered in localStorage. Any new world should do likewise rather than
+  editing classes across dozens of components.
 - Chart colours live in `lib/colours.ts` (item-type palette) and inline in the
   analysis components (percentile lines, control limits, signal marks).
 - Columns are detected flexibly: header matching ignores case, spaces, underscores
   and hyphens, and accepts common alternatives. Dates are detected per value, so
   DD/MM/YYYY and ISO timestamps both parse.
 - `estimate` is optional and gates correlation analysis; `item_type` is optional
-  and adds a filter and per-type colouring.
+  and adds a filter and per-type colouring; `current_state` groups open items by
+  state; `<state>_days` columns gate Time Spent in State. A blank end date gates
+  Aging WIP, and a transition log gates Animate.
+- Transition logs are recognised by header (`item_id`, `transition_date`,
+  `from_state`, `to_state`), and Jira status-change exports upload unedited.
+  Start is the first move into In Progress; end begins the final run of done
+  states.
 - Reduced-motion is already honoured for every existing animation, and must stay
   honoured.
 
@@ -95,8 +130,10 @@ the chart alone. Each has a **PNG export** that rasterises the chart region.
 
 ## Evidence on Hand
 
-- `lib/demoData.ts` provides 30 sample items with estimates and types across three
-  months, used by the "Use demo data" path.
+- `lib/demoData.ts` provides a synthetic transition log, used by the "Use demo
+  data" path: 30 finished and 7 open items with estimates and three types across
+  roughly three months, two deliberate outliers, states to merge (Review and
+  Code Review) and backward moves for Animate.
 - All analytical copy in the app is derived from real computation over the user's
   file. There are no testimonials, customers, benchmarks, pricing or deployment
   claims anywhere in the product, and none may be invented.
