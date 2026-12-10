@@ -73,7 +73,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'analyses',
     title: 'Pick an analysis',
-    body: 'Each row opens a chart. If your file can’t support one, such as Correlation without an estimate column, the row says why.',
+    body: 'Each point on the wheel opens a chart. Point at one and the centre describes it; if your file can’t support it, such as Correlation without an estimate column, the centre says why.',
     scene: { screen: 'analyses' },
     target: 'analysis-list',
   },
@@ -83,6 +83,13 @@ export const TOUR_STEPS: readonly TourStep[] = [
     body: 'Each dot is a finished item: when it ended and how many days it took. The percentile lines show how long most work takes. The 85th is the usual basis for a service level expectation.',
     scene: { screen: 'analysis', id: 'cycle-time' },
     target: 'analysis-panel',
+  },
+  {
+    id: 'analysis-nav',
+    title: 'Switch analyses',
+    body: 'These discs jump straight to another analysis; point at one to see what it shows, or why your file can’t support it. The last disc takes you back to the full wheel.',
+    scene: { screen: 'analysis', id: 'cycle-time' },
+    target: 'analysis-nav',
   },
   {
     id: 'cycle-time-histogram',
