@@ -95,7 +95,7 @@ A **Workflow states** panel lets you merge states that mean the same thing (give
 
 ## The analyses
 
-Eleven analyses, chosen from a single grid after upload. An analysis your file can't support is shown greyed out with the reason (for example, *"Needs an estimate column"*).
+Eleven analyses, chosen from a **wheel** after upload. Each analysis is an icon disc on a ring, joined by a spoke to a centre hub. Point at a disc (or tab to it) and the hub gives its title and what it shows, with an **Open** button; click the disc to open it directly. An analysis your file can't support is greyed out, and the hub gives the reason (for example, *"Needs an estimate column"*). On narrow screens the wheel becomes a numbered list.
 
 ### Cycle time
 
@@ -183,7 +183,7 @@ These work across every analysis:
 | **Date range** | Restrict the analysis to a window of finish dates. |
 | **Maximise** | Each chart can take over the full viewport and hide its explanatory text, for projecting in a room or on a call. |
 | **PNG export** | Rasterises the chart at 2× resolution, with its readings panel where there is one, ready to drop into a slide deck or report. |
-| **Persistent nav** | Switch between analyses without losing filters. |
+| **Analysis discs** | A row of icon discs across the top of every analysis, in the wheel's style: point at one for what it shows (or why it's unavailable), click to switch without losing filters. The last disc returns to the full wheel. |
 | **Themes** | Default, MacOS8, Liquid Glass and Paper. Remembered between visits. |
 | **Guided tour** | A step-by-step walkthrough of every screen, driven through the real controls. |
 
