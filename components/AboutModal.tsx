@@ -21,6 +21,7 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
           aria-label="Recently added features"
         >
           <ul className="list-disc space-y-2 pl-5 text-gray-700">
+            <li>Analyses wheel: every analysis sits on a wheel round a centre that describes whichever one you point at, or says why your file can’t support it. On each analysis page the analyses are a row of icon discs in the same style: point at one to see what it shows, or use the last disc to go back to the full wheel. Both follow the chosen theme</li>
             <li>Aging Work In Progress pace bands: each workflow-state column gets its own colour bands, from how old finished items were when they left that state. An item is read against its own step, not the whole process: red means it is older than 95% of the work that went through that step. A state needs 10 finished items through it. The Bands control switches back to whole-process bands</li>
             <li>Aging Work In Progress stalled items: an item that has sat in one state for more than the days you set is drawn as a square with a red edge, and its tooltip says how long it has been there</li>
             <li>Aging Work In Progress readings under the chart: items in progress with their average and total age, the oldest item, how many are behind pace (or past the SLE), the state with the most of them, and the stalled count. They go into the PNG export</li>

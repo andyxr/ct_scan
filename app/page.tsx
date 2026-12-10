@@ -335,6 +335,7 @@ export default function Home() {
           <AnalysisNav
             current={selectedAction}
             onSelect={handleActionSelect}
+            onShowWheel={() => handleActionSelect(null)}
             onReset={handleReset}
             // Unfiltered on purpose: a type selection must never disable the tab the user is on.
             data={csvData}

@@ -1519,3 +1519,141 @@ input[type="checkbox"] {
   .tour-spotlight { transition: none; }
   .tour-toast, .tour-step { animation: none; }
 }
+
+/* ---------------------------------------------------------------------------
+   Analysis wheel: ring, spokes, hub and nodes, restyled per theme.
+   --------------------------------------------------------------------------- */
+.wheel-ring {
+  fill: none;
+  stroke: var(--sheet-rule-strong);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+
+.wheel-spoke {
+  stroke: var(--sheet-rule);
+  stroke-width: 1;
+  transition: stroke 150ms, stroke-width 150ms;
+}
+
+.wheel-spoke--active {
+  stroke: var(--sheet-blue);
+  stroke-width: 2;
+}
+
+.wheel-hub {
+  border-radius: 50%;
+  border: 2px solid var(--sheet-ink);
+  background-color: color-mix(in srgb, var(--sheet-stock-raised) 88%, transparent);
+  box-shadow: 0 0 0 6px var(--sheet-stock), 0 0 0 7px var(--sheet-rule-strong);
+}
+
+.wheel-node {
+  border-radius: 50%;
+  border: 1.5px solid var(--sheet-ink);
+  background-color: var(--sheet-stock-raised);
+  transition: transform 150ms, box-shadow 150ms, border-color 150ms;
+}
+
+button:not([aria-disabled="true"]):hover > .wheel-node:not(.wheel-node--active) {
+  border-color: var(--sheet-blue);
+}
+
+.wheel-node--active {
+  border-color: var(--sheet-blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sheet-blue) 25%, transparent);
+  transform: scale(1.12);
+}
+
+.wheel-label {
+  text-shadow: 0 0 3px var(--sheet-stock), 0 0 3px var(--sheet-stock);
+}
+
+/* Mac OS 8: a platinum dial; hub is a window, nodes are raised round buttons. */
+[data-theme="macos8"] .wheel-ring {
+  stroke: var(--os8-shade);
+  stroke-dasharray: none;
+}
+
+[data-theme="macos8"] .wheel-hub {
+  background: var(--os8-platinum);
+  border: 1px solid var(--os8-frame);
+  box-shadow: var(--os8-bevel), 1px 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="macos8"] .wheel-node {
+  background: linear-gradient(to bottom, #f2f2f2, #d2d2d2);
+  border: 1px solid var(--os8-frame);
+  box-shadow: var(--os8-bevel);
+}
+
+[data-theme="macos8"] .wheel-node--active {
+  transform: none;
+  background: #bbbbbb;
+  box-shadow: var(--os8-well);
+}
+
+[data-theme="macos8"] .wheel-label {
+  text-shadow: none;
+}
+
+/* Liquid glass: frosted hub and chips. */
+[data-theme="liquid-glass"] .wheel-ring {
+  stroke: var(--lg-glint);
+  stroke-dasharray: none;
+  stroke-width: 1.5;
+}
+
+[data-theme="liquid-glass"] .wheel-spoke {
+  stroke: var(--lg-divider);
+}
+
+[data-theme="liquid-glass"] :is(.wheel-hub, .wheel-node) {
+  border: none;
+  background: var(--lg-tint);
+  -webkit-backdrop-filter: var(--lg-blur);
+  backdrop-filter: var(--lg-blur);
+  box-shadow: var(--lg-edge), var(--lg-drop);
+}
+
+[data-theme="liquid-glass"] .wheel-node--active {
+  background: var(--lg-tint-strong);
+  box-shadow: var(--lg-edge), var(--lg-drop), 0 0 0 2px var(--lg-focus);
+}
+
+[data-theme="liquid-glass"] .wheel-label {
+  text-shadow: none;
+}
+
+/* Paper: pencilled circles. */
+[data-theme="paper"] .wheel-ring,
+[data-theme="paper"] .wheel-spoke {
+  stroke: var(--sheet-ink-soft);
+  filter: url(#paper-sketch);
+}
+
+[data-theme="paper"] .wheel-ring {
+  stroke-dasharray: none;
+  stroke-width: 1.5;
+}
+
+[data-theme="paper"] .wheel-spoke--active {
+  stroke: var(--sheet-blue);
+}
+
+[data-theme="paper"] :is(.wheel-hub, .wheel-node) {
+  background-color: color-mix(in srgb, var(--sheet-stock-raised) 70%, transparent);
+  border: 2px solid var(--sheet-ink);
+  border-radius: 51% 48% 50% 47% / 48% 52% 47% 51%;
+  box-shadow: var(--paper-pencil-shadow);
+}
+
+[data-theme="paper"] .wheel-node--active {
+  transform: rotate(-4deg) scale(1.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wheel-node--active {
+    transform: none !important;
+  }
+}
