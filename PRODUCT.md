@@ -60,7 +60,9 @@ dates. Eleven analyses follow:
 - **Animate**: replays one item's journey across a board of workflow states,
   backward moves in red. Transition logs only.
 
-An analysis the file cannot support is shown unavailable with its reason.
+The eleven are presented as a wheel: an icon disc per analysis round a ring,
+spoked to a hub that describes whichever disc is pointed at or focused. An
+analysis the file cannot support is shown unavailable, and the hub gives the reason.
 
 Success is a team seeing something true about their process that they would not
 have seen in a burndown, and being able to take the picture away with them.
@@ -83,8 +85,10 @@ the page. There is no account, no backend and no persistence, so the whole
 experience is one session — upload, choose an analysis, explore, export.
 
 The workflow is linear and shallow: splash, then upload (or demo data), then an
-eleven-way analysis choice, then a single analysis at a time with a persistent nav
-between them. Item-type, date-range and workflow-state controls (merge states,
+eleven-way analysis choice on the wheel, then a single analysis at a time with a
+persistent nav between them: a row of the wheel's icon discs, described on hover,
+with a last disc back to the full wheel. Narrow screens get a numbered list in
+place of the wheel. Item-type, date-range and workflow-state controls (merge states,
 hide states) apply across all of them. A guided tour, offered on first visit,
 walks every screen through the real controls.
 
